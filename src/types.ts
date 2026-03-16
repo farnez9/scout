@@ -1,10 +1,10 @@
-interface ChecksConfig {
+export interface ChecksConfig {
   functional: boolean  // a11y tree checks
   visual: boolean      // screenshot-based visual checks
   styles: boolean      // computed CSS style checks
 }
 
-interface AgentConfig {
+export interface AgentConfig {
   target_url: string
   goal: string
   checks: ChecksConfig
@@ -19,7 +19,7 @@ interface AgentConfig {
 }
 
 // What the collector gathers each step
-interface StepContext {
+export interface StepContext {
   url: string
   a11y_tree?: string           // present if checks.functional
   screenshot_b64?: string      // always present (for report); sent to Claude only if checks.visual + checkpoint
@@ -39,16 +39,16 @@ export interface StyleSnapshot {
   padding: string
 }
 
-type ActionType = "navigate" | "click" | "type" | "scroll" | "wait" | "done" | "error"
+export type ActionType = "navigate" | "click" | "type" | "scroll" | "wait" | "done" | "error"
 
-interface CheckFinding {
+export interface CheckFinding {
   check: "functional" | "visual" | "styles"
   severity: "info" | "warning" | "error"
   message: string
   element?: string
 }
 
-interface AgentStep {
+export interface AgentStep {
   index: number
   action: ActionType
   reasoning: string
@@ -60,7 +60,7 @@ interface AgentStep {
   timestamp: string
 }
 
-interface RunResult {
+export interface RunResult {
   config: AgentConfig
   goal: string
   steps: AgentStep[]
