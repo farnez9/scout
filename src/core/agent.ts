@@ -1,0 +1,408 @@
+import Anthropic from "@anthropic-ai/sdk"
+import type { Tool, MessageParam, ToolResultBlockParam } from "@anthropic-ai/sdk/resources/messages/messages"
+import { readFileSync } from "fs"
+import { resolve, dirname } from "path"
+import { fileURLToPath } from "url"
+import consola from "consola"
+import { BrowserController } from "./browser"
+import { Collector } from "./collector"
+import type {
+  AgentConfig,
+  AgentStep,
+  RunResult,
+  ActionType,
+  CheckFinding,
+} from "../types"
+
+const MODEL = "claude-sonnet-4-20250514"
+const DEFAULT_MAX_STEPS = 30
+const MIN_A11Y_TREE_LENGTH = 20
+
+const PROMPTS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../prompts")
+
+const TOOLS: Tool[] = [
+  {
+    name: "navigate",
+    description: "Navigate to a URL. Use this to go to a specific page.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        url: { type: "string", description: "The URL to navigate to" },
+      },
+      required: ["url"],
+    },
+  },
+  {
+    name: "click",
+    description: "Click an element by its accessible role and name. Preferred over click_selector.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        role: { type: "string", description: "ARIA role (e.g. button, link, textbox, checkbox)" },
+        name: { type: "string", description: "Accessible name of the element" },
+      },
+      required: ["role", "name"],
+    },
+  },
+  {
+    name: "click_selector",
+    description: "Click an element by CSS selector. Use only as a fallback when role + name doesn't work.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        selector: { type: "string", description: "CSS selector for the element" },
+      },
+      required: ["selector"],
+    },
+  },
+  {
+    name: "type",
+    description: "Type text into an input field identified by its accessible role and name.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        role: { type: "string", description: "ARIA role (e.g. textbox, searchbox)" },
+        name: { type: "string", description: "Accessible name of the input" },
+        text: { type: "string", description: "Text to type into the input" },
+      },
+      required: ["role", "name", "text"],
+    },
+  },
+  {
+    name: "scroll",
+    description: "Scroll the page up or down.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        direction: { type: "string", enum: ["up", "down"], description: "Scroll direction" },
+        amount: { type: "number", description: "Pixels to scroll" },
+      },
+      required: ["direction", "amount"],
+    },
+  },
+  {
+    name: "wait",
+    description: "Wait for a short time (max 3000ms). Use when the page needs time to load or update.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        ms: { type: "number", description: "Milliseconds to wait (max 3000)" },
+      },
+      required: ["ms"],
+    },
+  },
+  {
+    name: "report_finding",
+    description: "Report an issue you found without taking a navigation action. This does not consume a step.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        check: { type: "string", enum: ["functional", "visual", "styles"], description: "Which check this finding belongs to" },
+        severity: { type: "string", enum: ["info", "warning", "error"], description: "Severity level" },
+        message: { type: "string", description: "Description of the issue" },
+        element: { type: "string", description: "The element involved, if applicable" },
+      },
+      required: ["check", "severity", "message"],
+    },
+  },
+  {
+    name: "done",
+    description: "Signal that you have finished testing. Provide a summary of what you tested and found.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        summary: { type: "string", description: "Summary of the test run" },
+      },
+      required: ["summary"],
+    },
+  },
+]
+
+function buildSystemPrompt(config: AgentConfig): string {
+  const parts: string[] = []
+
+  parts.push(`You are a web testing agent. Your goal: ${config.goal}`)
+  parts.push(`You are testing the application at: ${config.target_url}`)
+  parts.push("")
+
+  if (config.allowed_paths?.length) {
+    parts.push(`You may only navigate within these paths: ${config.allowed_paths.join(", ")}`)
+  }
+
+  if (config.forbidden_actions?.length) {
+    parts.push(`You must NEVER do the following: ${config.forbidden_actions.join("; ")}`)
+  }
+
+  parts.push("")
+
+  const activeChecks: string[] = []
+  if (config.checks.functional) activeChecks.push("functional")
+  if (config.checks.visual) activeChecks.push("visual")
+  if (config.checks.styles) activeChecks.push("styles")
+  parts.push(`Active checks: ${activeChecks.join(", ")}`)
+  parts.push("")
+
+  if (config.checks.functional) {
+    parts.push(readFileSync(resolve(PROMPTS_DIR, "functional.md"), "utf-8"))
+    parts.push("")
+  }
+
+  if (config.checks.visual) {
+    parts.push(readFileSync(resolve(PROMPTS_DIR, "visual.md"), "utf-8"))
+    parts.push("")
+  }
+
+  if (config.checks.styles) {
+    parts.push(readFileSync(resolve(PROMPTS_DIR, "styles.md"), "utf-8"))
+    parts.push("")
+  }
+
+  parts.push("Use exactly one action tool per step (navigate, click, click_selector, type, scroll, wait, or done).")
+  parts.push("You may also call report_finding alongside an action to log issues you spot.")
+  parts.push("When you have finished testing, call done with a summary.")
+
+  return parts.join("\n")
+}
+
+function simpleHash(str: string): number {
+  let hash = 0
+  for (let i = 0; i < str.length; i++) {
+    hash = ((hash << 5) - hash + str.charCodeAt(i)) | 0
+  }
+  return hash
+}
+
+export async function runAgent(config: AgentConfig): Promise<RunResult> {
+  const startedAt = new Date().toISOString()
+  const maxSteps = config.max_steps ?? DEFAULT_MAX_STEPS
+
+  const client = new Anthropic()
+
+  const browser = new BrowserController({
+    headless: true,
+    screenshotWidth: config.screenshot_width,
+    recording: config.recording,
+    storageState: config.storage_state,
+  })
+
+  await browser.launch()
+  const collector = new Collector(browser, config)
+
+  const systemPrompt = buildSystemPrompt(config)
+  const steps: AgentStep[] = []
+  const allFindings: CheckFinding[] = []
+  const messages: MessageParam[] = []
+
+  let previousA11yHash: number | null = null
+  let isCheckpoint = true // first step is always a checkpoint
+  let summary = ""
+  let videoPath: string | undefined
+
+  try {
+    // Navigate to starting URL
+    consola.info(`Navigating to ${config.target_url}`)
+    await browser.navigate(config.target_url)
+
+    for (let stepIndex = 0; stepIndex < maxSteps; stepIndex++) {
+      // Collect page context
+      const context = await collector.collect(isCheckpoint)
+
+      // A11y tree fallback: if tree is empty/too short, force checkpoint for screenshot
+      if (config.checks.functional && (!context.a11y_tree || context.a11y_tree.length < MIN_A11Y_TREE_LENGTH)) {
+        consola.warn("A11y tree is empty or too short — falling back to screenshot")
+        context.a11y_tree = undefined
+        context.is_checkpoint = true
+        // Re-collect styles if styles check is on and this became a checkpoint
+        if (config.checks.styles && !context.computed_styles) {
+          const targets = config.style_targets ?? ["button", "h1", "h2", "input", "a"]
+          context.computed_styles = await browser.getComputedStyles(targets)
+        }
+      }
+
+      // Build the user message content for Claude
+      const claudeInput = collector.buildClaudeInput(context)
+      messages.push({ role: "user", content: claudeInput })
+
+      // Call Claude API
+      let response: Anthropic.Message
+      try {
+        response = await client.messages.create({
+          model: MODEL,
+          max_tokens: 1024,
+          system: [{ type: "text", text: systemPrompt, cache_control: { type: "ephemeral" } }],
+          tools: TOOLS,
+          messages,
+        })
+      } catch (err) {
+        if (err instanceof Anthropic.AuthenticationError) {
+          throw new Error("Invalid or missing ANTHROPIC_API_KEY. Set it with: export ANTHROPIC_API_KEY=sk-...")
+        }
+        if (err instanceof Anthropic.RateLimitError) {
+          throw new Error("Anthropic API rate limit reached. Wait a moment and try again.")
+        }
+        if (err instanceof Anthropic.APIConnectionError) {
+          throw new Error("Cannot reach the Anthropic API. Check your internet connection.")
+        }
+        throw err
+      }
+
+      // Extract tool calls and text from response
+      const assistantContent = response.content
+      messages.push({ role: "assistant", content: assistantContent })
+
+      // Find reasoning text
+      const reasoning = assistantContent
+        .filter((block): block is Anthropic.TextBlock => block.type === "text")
+        .map((block) => block.text)
+        .join("\n")
+
+      // Process tool calls
+      const toolUseBlocks = assistantContent.filter(
+        (block): block is Anthropic.ToolUseBlock => block.type === "tool_use",
+      )
+
+      if (toolUseBlocks.length === 0) {
+        consola.warn("Claude returned no tool calls — ending run")
+        break
+      }
+
+      const stepFindings: CheckFinding[] = []
+      const toolResults: ToolResultBlockParam[] = []
+      let action: ActionType = "error"
+      let actionParams: Record<string, unknown> = {}
+      let actionSuccess = true
+      let actionError: string | undefined
+      let isDone = false
+
+      for (const toolUse of toolUseBlocks) {
+        const input = toolUse.input as Record<string, unknown>
+
+        if (toolUse.name === "report_finding") {
+          const finding: CheckFinding = {
+            check: input.check as CheckFinding["check"],
+            severity: input.severity as CheckFinding["severity"],
+            message: input.message as string,
+            element: input.element as string | undefined,
+          }
+          stepFindings.push(finding)
+          allFindings.push(finding)
+          consola.info(`Finding [${finding.severity}]: ${finding.message}`)
+          toolResults.push({ type: "tool_result", tool_use_id: toolUse.id, content: "Finding recorded." })
+          continue
+        }
+
+        if (toolUse.name === "done") {
+          summary = input.summary as string
+          isDone = true
+          action = "done"
+          actionParams = { summary }
+          toolResults.push({ type: "tool_result", tool_use_id: toolUse.id, content: "Run complete." })
+          continue
+        }
+
+        // Action tools
+        action = toolUse.name as ActionType
+        actionParams = input
+
+        // TODO: Phase 4 — guardrails check goes here
+
+        try {
+          await executeAction(browser, toolUse.name, input)
+          toolResults.push({ type: "tool_result", tool_use_id: toolUse.id, content: "Action executed successfully." })
+          consola.success(`Step ${stepIndex + 1}: ${toolUse.name}(${JSON.stringify(input)})`)
+        } catch (err) {
+          const errorMessage = err instanceof Error ? err.message : String(err)
+          actionSuccess = false
+          actionError = errorMessage
+          consola.error(`Step ${stepIndex + 1} failed: ${errorMessage}`)
+          toolResults.push({ type: "tool_result", tool_use_id: toolUse.id, content: `Error: ${errorMessage}`, is_error: true })
+        }
+      }
+
+      // Add tool results to messages for next turn
+      if (toolResults.length > 0) {
+        messages.push({ role: "user", content: toolResults })
+      }
+
+      // Log the step
+      steps.push({
+        index: stepIndex,
+        action,
+        reasoning,
+        params: actionParams,
+        context,
+        findings: stepFindings,
+        success: actionSuccess,
+        error: actionError,
+        timestamp: new Date().toISOString(),
+      })
+
+      if (isDone) {
+        consola.success("Agent signalled done")
+        break
+      }
+
+      // Determine if next step is a checkpoint
+      isCheckpoint = action === "navigate"
+      if (!isCheckpoint && context.a11y_tree) {
+        const currentHash = simpleHash(context.a11y_tree)
+        if (previousA11yHash !== null && currentHash !== previousA11yHash) {
+          isCheckpoint = true
+        }
+        previousA11yHash = currentHash
+      }
+    }
+  } finally {
+    try {
+      videoPath = await browser.close()
+    } catch (err) {
+      consola.error(`Failed to close browser: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
+  const result: RunResult = {
+    config,
+    goal: config.goal,
+    steps,
+    findings: allFindings,
+    success: steps.length > 0 && steps[steps.length - 1]?.action === "done",
+    summary: summary || "Run ended without explicit completion.",
+    video_path: videoPath,
+    report_path: undefined, // Phase 5
+    started_at: startedAt,
+    finished_at: new Date().toISOString(),
+    total_steps: steps.length,
+  }
+
+  consola.info(`Run finished: ${result.total_steps} steps, ${result.findings.length} findings`)
+  return result
+}
+
+async function executeAction(
+  browser: BrowserController,
+  name: string,
+  input: Record<string, unknown>,
+): Promise<void> {
+  switch (name) {
+    case "navigate":
+      await browser.navigate(input.url as string)
+      break
+    case "click":
+      await browser.click(input.role as string, input.name as string)
+      break
+    case "click_selector":
+      await browser.clickSelector(input.selector as string)
+      break
+    case "type":
+      await browser.type(input.role as string, input.name as string, input.text as string)
+      break
+    case "scroll":
+      await browser.scroll(input.direction as "up" | "down", input.amount as number)
+      break
+    case "wait":
+      await browser.wait(input.ms as number)
+      break
+    default:
+      throw new Error(`Unknown action: ${name}`)
+  }
+}
