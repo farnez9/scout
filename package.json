@@ -1,0 +1,21 @@
+{
+  "name": "scout",
+  "module": "index.ts",
+  "type": "module",
+  "private": true,
+  "devDependencies": {
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "typescript": "^5"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.78.0",
+    "c12": "^4.0.0-beta.4",
+    "citty": "^0.2.1",
+    "consola": "^3.4.2",
+    "defu": "^6.1.4",
+    "playwright": "^1.58.2",
+    "sharp": "^0.34.5"
+  }
+}
