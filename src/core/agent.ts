@@ -6,6 +6,7 @@ import { fileURLToPath } from "url"
 import consola from "consola"
 import { BrowserController } from "./browser"
 import { Collector } from "./collector"
+import { validateAction } from "./guardrails"
 import type {
   AgentConfig,
   AgentStep,
@@ -14,7 +15,7 @@ import type {
   CheckFinding,
 } from "../types"
 
-const MODEL = "claude-sonnet-4-20250514"
+const DEFAULT_MODEL = "claude-sonnet-4-6"
 const DEFAULT_MAX_STEPS = 30
 const MIN_A11Y_TREE_LENGTH = 20
 
@@ -227,7 +228,7 @@ export async function runAgent(config: AgentConfig): Promise<RunResult> {
       let response: Anthropic.Message
       try {
         response = await client.messages.create({
-          model: MODEL,
+          model: config.model ?? DEFAULT_MODEL,
           max_tokens: 1024,
           system: [{ type: "text", text: systemPrompt, cache_control: { type: "ephemeral" } }],
           tools: TOOLS,
@@ -304,7 +305,19 @@ export async function runAgent(config: AgentConfig): Promise<RunResult> {
         action = toolUse.name as ActionType
         actionParams = input
 
-        // TODO: Phase 4 — guardrails check goes here
+        const guardrailResult = await validateAction(toolUse.name, input, config)
+        if (!guardrailResult.allowed) {
+          consola.warn(`Guardrail blocked: ${guardrailResult.reason}`)
+          actionSuccess = false
+          actionError = guardrailResult.reason
+          toolResults.push({
+            type: "tool_result",
+            tool_use_id: toolUse.id,
+            content: `Blocked: ${guardrailResult.reason}`,
+            is_error: true,
+          })
+          continue
+        }
 
         try {
           await executeAction(browser, toolUse.name, input)

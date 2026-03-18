@@ -8,6 +8,8 @@ export interface AgentConfig {
   target_url: string
   goal: string
   checks: ChecksConfig
+  model?: string
+  guardrail_model?: string
   allowed_paths?: string[]
   forbidden_actions?: string[]
   style_targets?: string[]
