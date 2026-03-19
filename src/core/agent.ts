@@ -15,7 +15,7 @@ import type {
   CheckFinding,
 } from "../types"
 
-const DEFAULT_MODEL = "claude-sonnet-4-6"
+const DEFAULT_MODEL = "claude-haiku-4-5"
 const DEFAULT_MAX_STEPS = 30
 const MIN_A11Y_TREE_LENGTH = 20
 
@@ -228,7 +228,7 @@ export async function runAgent(config: AgentConfig): Promise<RunResult> {
       let response: Anthropic.Message
       try {
         response = await client.messages.create({
-          model: config.model ?? DEFAULT_MODEL,
+          model: config.model === "default" ? DEFAULT_MODEL : config.model,
           max_tokens: 1024,
           system: [{ type: "text", text: systemPrompt, cache_control: { type: "ephemeral" } }],
           tools: TOOLS,
@@ -337,9 +337,17 @@ export async function runAgent(config: AgentConfig): Promise<RunResult> {
         messages.push({ role: "user", content: toolResults })
       }
 
+      // If Claude only called report_finding with no action, don't count as a step
+      const hasAction = action !== "error"
+      if (!hasAction && stepFindings.length > 0) {
+        consola.info(`Findings reported without action — not counting as a step`)
+        stepIndex--
+        continue
+      }
+
       // Log the step
       steps.push({
-        index: stepIndex,
+        index: steps.length,
         action,
         reasoning,
         params: actionParams,
@@ -378,7 +386,7 @@ export async function runAgent(config: AgentConfig): Promise<RunResult> {
     goal: config.goal,
     steps,
     findings: allFindings,
-    success: steps.length > 0 && steps[steps.length - 1]?.action === "done",
+    success: steps.length > 0 && steps.every((s) => s.success),
     summary: summary || "Run ended without explicit completion.",
     video_path: videoPath,
     report_path: undefined, // Phase 5

@@ -1,0 +1,153 @@
+import { defineCommand } from "citty"
+import { loadConfig } from "c12"
+import { defu } from "defu"
+import consola from "consola"
+import { runAgent } from "../core/agent"
+import { generateReport } from "../core/reporter"
+import { readScoutConfig } from "./config"
+import type { AgentConfig, ChecksConfig } from "../types"
+
+export function parseChecks(checksArg: string): Partial<ChecksConfig> {
+  const requested = checksArg.split(",").map((s) => s.trim().toLowerCase())
+  return {
+    functional: requested.includes("functional"),
+    visual: requested.includes("visual"),
+    styles: requested.includes("styles"),
+  }
+}
+
+export const runCommand = defineCommand({
+  meta: {
+    name: "run",
+    description: "Run the testing agent against a target URL",
+  },
+  args: {
+    config: {
+      type: "string",
+      description: "Path to config file (YAML, JSON, or TS)",
+      required: false,
+    },
+    url: {
+      type: "string",
+      description: "Override target URL",
+    },
+    goal: {
+      type: "string",
+      description: "Override test goal",
+    },
+    checks: {
+      type: "string",
+      description: "Comma-separated checks to run (functional,visual,styles)",
+    },
+    headless: {
+      type: "boolean",
+      description: "Run browser in headless mode",
+      default: true,
+    },
+    model: {
+      type: "string",
+      description: "Override Claude model for the agent",
+    },
+    "report-output": {
+      type: "string",
+      description: "Override report output directory",
+    },
+    "video-output": {
+      type: "string",
+      description: "Override video output directory",
+    },
+  },
+  async run({ args }) {
+    // Resolve config path: CLI flag → stored default → error
+    let configPath = args.config as string | undefined
+    if (!configPath) {
+      const stored = readScoutConfig()
+      configPath = stored?.defaultConfig
+    }
+    if (!configPath) {
+      consola.error("No config provided. Pass --config or set a default with: scout config set <path>")
+      process.exit(1)
+    }
+
+    const { config: loaded } = await loadConfig<Partial<AgentConfig>>({
+      configFile: configPath,
+      dotenv: false,
+    })
+
+    if (!loaded || Object.keys(loaded).length === 0) {
+      consola.error(`Could not load config from: ${configPath}`)
+      process.exit(1)
+    }
+
+    // Build CLI overrides
+    const cliOverrides: Partial<AgentConfig> = {}
+
+    if (args.url) cliOverrides.target_url = args.url
+    if (args.goal) cliOverrides.goal = args.goal
+    if (args.model) cliOverrides.model = args.model
+    if (args.checks) cliOverrides.checks = parseChecks(args.checks) as ChecksConfig
+    if (args["report-output"]) cliOverrides.report = { ...(loaded.report ?? { enabled: true }), output: args["report-output"] } as AgentConfig["report"]
+    if (args["video-output"]) cliOverrides.recording = { ...loaded.recording, output: args["video-output"] } as AgentConfig["recording"]
+
+    // CLI flags win over config file
+    const merged = defu(cliOverrides, loaded)
+
+    // Validate required fields
+    if (!merged.target_url) {
+      consola.error("target_url is required — set it in config or pass --url")
+      process.exit(1)
+    }
+    if (!merged.goal) {
+      consola.error("goal is required — set it in config or pass --goal")
+      process.exit(1)
+    }
+    if (!merged.checks) {
+      consola.error("checks configuration is required in config file")
+      process.exit(1)
+    }
+    if (!merged.recording) {
+      consola.error("recording configuration is required in config file")
+      process.exit(1)
+    }
+    if (!merged.report) {
+      consola.error("report configuration is required in config file")
+      process.exit(1)
+    }
+    if (!merged.model) {
+      consola.error('model is required — set it in config or pass --model (use "default" for claude-haiku-4-5)')
+      process.exit(1)
+    }
+
+    // After validation, all required fields are present
+    const config = merged as AgentConfig
+
+    consola.info(`Target: ${config.target_url}`)
+    consola.info(`Goal: ${config.goal}`)
+
+    const activeChecks: string[] = []
+    if (config.checks.functional) activeChecks.push("functional")
+    if (config.checks.visual) activeChecks.push("visual")
+    if (config.checks.styles) activeChecks.push("styles")
+    consola.info(`Checks: ${activeChecks.join(", ")}`)
+
+    const result = await runAgent(config)
+
+    let reportPath: string | undefined
+    if (config.report.enabled) {
+      reportPath = await generateReport(result)
+      result.report_path = reportPath
+    }
+
+    consola.box({
+      title: result.success ? "Run passed" : "Run failed",
+      message: [
+        `Steps: ${result.total_steps}`,
+        `Findings: ${result.findings.length}`,
+        reportPath ? `Report: ${reportPath}` : "",
+        result.video_path ? `Video: ${result.video_path}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    })
+  },
+})

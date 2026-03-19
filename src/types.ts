@@ -8,7 +8,7 @@ export interface AgentConfig {
   target_url: string
   goal: string
   checks: ChecksConfig
-  model?: string
+  model: string
   guardrail_model?: string
   allowed_paths?: string[]
   forbidden_actions?: string[]
@@ -16,7 +16,7 @@ export interface AgentConfig {
   max_steps?: number
   screenshot_width?: number
   recording: { enabled: boolean; output?: string }
-  report: { format: "html" | "json" | "both"; output?: string }
+  report: { enabled: boolean; output?: string }
   storage_state?: string
 }
 

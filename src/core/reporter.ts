@@ -61,8 +61,9 @@ function renderFindingsSection(findings: CheckFinding[]): string {
 
   const grouped: Record<string, CheckFinding[]> = {}
   for (const f of sorted) {
-    if (!grouped[f.check]) grouped[f.check] = []
-    grouped[f.check].push(f)
+    const check = f.check
+    if (!grouped[check]) grouped[check] = []
+    grouped[check].push(f)
   }
 
   let html = `<div class="section"><h2>Findings (${findings.length})</h2>`
@@ -204,30 +205,14 @@ ${result.video_path ? `<div class="section"><h2>Video</h2><p>${escapeHtml(result
 </html>`
 }
 
-function buildJson(result: RunResult): string {
-  return JSON.stringify(result, null, 2)
-}
-
 export async function generateReport(result: RunResult): Promise<string> {
   const outputDir = result.config.report.output ?? DEFAULT_OUTPUT_DIR
   mkdirSync(outputDir, { recursive: true })
 
   const timestamp = formatTimestamp(result.started_at)
-  const format = result.config.report.format
-  let reportPath = ""
-
-  if (format === "html" || format === "both") {
-    reportPath = resolve(outputDir, `report-${timestamp}.html`)
-    writeFileSync(reportPath, buildHtml(result), "utf-8")
-    consola.success(`HTML report: ${reportPath}`)
-  }
-
-  if (format === "json" || format === "both") {
-    const jsonPath = resolve(outputDir, `report-${timestamp}.json`)
-    writeFileSync(jsonPath, buildJson(result), "utf-8")
-    consola.success(`JSON report: ${jsonPath}`)
-    if (!reportPath) reportPath = jsonPath
-  }
+  const reportPath = resolve(outputDir, `report-${timestamp}.html`)
+  writeFileSync(reportPath, buildHtml(result), "utf-8")
+  consola.success(`HTML report: ${reportPath}`)
 
   return reportPath
 }

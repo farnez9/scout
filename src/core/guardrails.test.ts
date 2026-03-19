@@ -9,7 +9,8 @@ const baseConfig: AgentConfig = {
   allowed_paths: ["/login", "/dashboard"],
   forbidden_actions: ["delete any account or data", "submit payment information", "change account email or password"],
   recording: { enabled: false },
-  report: { format: "html" },
+  model: "default",
+  report: { enabled: true },
 }
 
 describe("guardrails — path checks", () => {

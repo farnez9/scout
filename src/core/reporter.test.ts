@@ -11,8 +11,9 @@ function buildMockResult(overrides?: Partial<RunResult>): RunResult {
       target_url: "http://localhost:3000",
       goal: "Test login flow",
       checks: { functional: true, visual: true, styles: false },
+      model: "default",
       recording: { enabled: false },
-      report: { format: "html", output: TEST_OUTPUT_DIR },
+      report: { enabled: true, output: TEST_OUTPUT_DIR },
     },
     goal: "Test login flow",
     steps: [
@@ -136,37 +137,183 @@ describe("reporter — HTML", () => {
   })
 })
 
-describe("reporter — JSON", () => {
-  test("generates a JSON file", async () => {
+// --- Edge cases ---
+
+describe("reporter — edge cases", () => {
+  test("zero findings shows 'No issues found'", async () => {
+    const result = buildMockResult({ findings: [] })
+    const path = await generateReport(result)
+    const html = readFileSync(path, "utf-8")
+
+    expect(html).toContain("No issues found")
+  })
+
+  test("zero steps still generates valid HTML", async () => {
+    const result = buildMockResult({ steps: [], total_steps: 0 })
+    const path = await generateReport(result)
+    const html = readFileSync(path, "utf-8")
+
+    expect(html).toContain("<!DOCTYPE html>")
+    expect(html).toContain("Steps")
+  })
+
+  test("findings sorted by severity: error before warning before info", async () => {
+    const result = buildMockResult({
+      findings: [
+        { check: "functional", severity: "info", message: "Info message" },
+        { check: "functional", severity: "error", message: "Error message" },
+        { check: "functional", severity: "warning", message: "Warning message" },
+      ],
+    })
+    const path = await generateReport(result)
+    const html = readFileSync(path, "utf-8")
+
+    const errorPos = html.indexOf("Error message")
+    const warningPos = html.indexOf("Warning message")
+    const infoPos = html.indexOf("Info message")
+
+    expect(errorPos).toBeLessThan(warningPos)
+    expect(warningPos).toBeLessThan(infoPos)
+  })
+
+  test("all three check types appear in findings", async () => {
+    const result = buildMockResult({
+      findings: [
+        { check: "functional", severity: "error", message: "Functional issue" },
+        { check: "visual", severity: "warning", message: "Visual issue" },
+        { check: "styles", severity: "info", message: "Styles issue" },
+      ],
+    })
+    const path = await generateReport(result)
+    const html = readFileSync(path, "utf-8")
+
+    expect(html).toContain("functional")
+    expect(html).toContain("visual")
+    expect(html).toContain("styles")
+    expect(html).toContain("Functional issue")
+    expect(html).toContain("Visual issue")
+    expect(html).toContain("Styles issue")
+  })
+
+  test("finding with element shows the element", async () => {
+    const result = buildMockResult({
+      findings: [
+        { check: "functional", severity: "warning", message: "Missing label", element: "button.submit" },
+      ],
+    })
+    const path = await generateReport(result)
+    const html = readFileSync(path, "utf-8")
+
+    expect(html).toContain("button.submit")
+  })
+
+  test("step with error shows error message", async () => {
+    const result = buildMockResult({
+      steps: [
+        {
+          index: 0,
+          action: "click",
+          reasoning: "Clicking a button",
+          params: { role: "button", name: "Submit" },
+          context: { url: "http://localhost:3000", is_checkpoint: false },
+          findings: [],
+          success: false,
+          error: "Element not found: button Submit",
+          timestamp: "2026-03-18T10:00:01.000Z",
+        },
+      ],
+    })
+    const path = await generateReport(result)
+    const html = readFileSync(path, "utf-8")
+
+    expect(html).toContain("failed")
+    expect(html).toContain("Element not found: button Submit")
+  })
+
+  test("step with screenshot embeds base64 image", async () => {
+    const fakeB64 = "iVBORw0KGgoAAAANSUhEUg=="
+    const result = buildMockResult({
+      steps: [
+        {
+          index: 0,
+          action: "navigate",
+          reasoning: "Going to homepage",
+          params: { url: "http://localhost:3000" },
+          context: { url: "http://localhost:3000", is_checkpoint: true, screenshot_b64: fakeB64 },
+          findings: [],
+          success: true,
+          timestamp: "2026-03-18T10:00:01.000Z",
+        },
+      ],
+    })
+    const path = await generateReport(result)
+    const html = readFileSync(path, "utf-8")
+
+    expect(html).toContain(`data:image/jpeg;base64,${fakeB64}`)
+  })
+
+  test("video path is shown when present", async () => {
+    const result = buildMockResult({ video_path: "./outputs/videos/session.webm" })
+    const path = await generateReport(result)
+    const html = readFileSync(path, "utf-8")
+
+    expect(html).toContain("Video")
+    expect(html).toContain("./outputs/videos/session.webm")
+  })
+
+  test("no video section when video_path is absent", async () => {
+    const result = buildMockResult({ video_path: undefined })
+    const path = await generateReport(result)
+    const html = readFileSync(path, "utf-8")
+
+    // Should not have a Video section header followed by a path
+    const videoSectionRegex = /<h2>Video<\/h2>/
+    expect(videoSectionRegex.test(html)).toBe(false)
+  })
+
+  test("custom output directory is used", async () => {
+    const customDir = "./outputs/test-custom-reports"
     const result = buildMockResult({
       config: {
         ...buildMockResult().config,
-        report: { format: "json", output: TEST_OUTPUT_DIR },
+        report: { enabled: true, output: customDir },
       },
     })
-    const path = await generateReport(result)
 
-    expect(path.endsWith(".json")).toBe(true)
-    expect(existsSync(path)).toBe(true)
-
-    const parsed = JSON.parse(readFileSync(path, "utf-8"))
-    expect(parsed.goal).toBe("Test login flow")
-    expect(parsed.total_steps).toBe(3)
+    try {
+      const path = await generateReport(result)
+      expect(path).toContain("test-custom-reports")
+      expect(existsSync(path)).toBe(true)
+    } finally {
+      if (existsSync(customDir)) {
+        rmSync(customDir, { recursive: true })
+      }
+    }
   })
-})
 
-describe("reporter — both", () => {
-  test("generates both HTML and JSON files", async () => {
+  test("HTML shows active checks", async () => {
     const result = buildMockResult({
       config: {
         ...buildMockResult().config,
-        report: { format: "both", output: TEST_OUTPUT_DIR },
+        checks: { functional: true, visual: false, styles: true },
       },
     })
     const path = await generateReport(result)
+    const html = readFileSync(path, "utf-8")
 
-    expect(path.endsWith(".html")).toBe(true)
-    expect(existsSync(path)).toBe(true)
-    expect(existsSync(path.replace(".html", ".json"))).toBe(true)
+    expect(html).toContain("functional")
+    expect(html).toContain("styles")
   })
+
+  test("duration is formatted correctly", async () => {
+    const result = buildMockResult({
+      started_at: "2026-03-18T10:00:00.000Z",
+      finished_at: "2026-03-18T10:02:30.000Z",
+    })
+    const path = await generateReport(result)
+    const html = readFileSync(path, "utf-8")
+
+    expect(html).toContain("2m 30s")
+  })
+
 })

@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk"
 import consola from "consola"
 import type { AgentConfig } from "../types"
 
-const DEFAULT_GUARDRAIL_MODEL = "claude-haiku-4-5-20251001"
+const DEFAULT_GUARDRAIL_MODEL = "claude-haiku-4-5"
 
 export interface GuardrailResult {
   allowed: boolean

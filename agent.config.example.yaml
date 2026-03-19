@@ -1,0 +1,40 @@
+target_url: http://localhost:3000
+goal: "Test the login and onboarding flow"
+model: default
+
+# Which checks to run — any combination, all default to true
+checks:
+  functional: true   # a11y tree — navigation, interactions, form validation
+  visual: true       # screenshots at checkpoints — layout, alignment, spacing
+  styles: true       # computed CSS — colour, typography, design consistency
+
+# Only navigate within these path prefixes. Empty = no restriction.
+allowed_paths: []
+
+# Claude must never perform these actions
+forbidden_actions:
+  - delete any account or data
+  - submit payment information
+  - change account email or password
+
+# Max steps before agent stops (default: 30)
+max_steps: 25
+
+# Screenshot width — for report and visual check (default: 960)
+screenshot_width: 960
+
+# Elements to target for style extraction (CSS selectors)
+style_targets:
+  - button
+  - h1, h2, h3
+  - input, textarea
+  - a
+  - p
+
+recording:
+  enabled: true
+  output: ./outputs/videos
+
+report:
+  enabled: true
+  output: ./outputs/reports

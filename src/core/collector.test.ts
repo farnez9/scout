@@ -11,7 +11,8 @@ function makeConfig(overrides: Partial<AgentConfig> = {}): AgentConfig {
     goal: "test",
     checks: { functional: true, visual: true, styles: true },
     recording: { enabled: false },
-    report: { format: "html" },
+    model: "default",
+    report: { enabled: true },
     ...overrides,
   }
 }
