@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from "fs"
 import { resolve } from "path"
 import consola from "consola"
 import type { RunResult, CheckFinding, AgentStep } from "../types"
+import { redactParams, sanitizeUrl } from "./sanitize"
 
 const DEFAULT_OUTPUT_DIR = "./outputs/reports"
 
@@ -52,6 +53,7 @@ function escapeHtml(str: string): string {
     .replace(/"/g, "&quot;")
 }
 
+
 function renderFindingsSection(findings: CheckFinding[]): string {
   if (findings.length === 0) {
     return `<div class="section"><h2>Findings</h2><p class="muted">No issues found.</p></div>`
@@ -91,7 +93,8 @@ function renderStep(step: AgentStep): string {
   html += `<strong>Step ${step.index + 1}</strong> — `
   html += `<code>${escapeHtml(step.action)}</code>`
 
-  const paramStr = Object.entries(step.params)
+  const safeParams = redactParams(step.params)
+  const paramStr = Object.entries(safeParams)
     .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
     .join(", ")
   if (paramStr) {
@@ -178,7 +181,7 @@ function buildHtml(result: RunResult): string {
 <div class="header">
   <h1>${escapeHtml(result.goal)}</h1>
   <div class="meta">
-    <span><strong>URL:</strong> ${escapeHtml(result.config.target_url)}</span>
+    <span><strong>URL:</strong> ${escapeHtml(sanitizeUrl(result.config.target_url))}</span>
     <span><strong>Status:</strong> <span class="status" style="background: ${statusColor}">${statusText}</span></span>
     <span><strong>Steps:</strong> ${result.total_steps}</span>
     <span><strong>Findings:</strong> ${result.findings.length}</span>

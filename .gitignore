@@ -38,6 +38,10 @@ outputs/
 
 # auth tokens
 auth.json
+*.storage_state
+
+# user config
+.scout/
 
 # build plan (not part of the product)
 CLAUDE.md

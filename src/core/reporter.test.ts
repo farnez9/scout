@@ -305,6 +305,65 @@ describe("reporter — edge cases", () => {
     expect(html).toContain("styles")
   })
 
+  test("redacts password values in step params", async () => {
+    const result = buildMockResult({
+      steps: [
+        {
+          index: 0,
+          action: "type",
+          reasoning: "Typing password",
+          params: { role: "textbox", name: "Password", text: "hunter2" },
+          context: { url: "http://localhost:3000/login", is_checkpoint: false },
+          findings: [],
+          success: true,
+          timestamp: "2026-03-18T10:00:01.000Z",
+        },
+      ],
+    })
+    const path = await generateReport(result)
+    const html = readFileSync(path, "utf-8")
+
+    expect(html).not.toContain("hunter2")
+    expect(html).toContain("[REDACTED]")
+  })
+
+  test("does not redact non-sensitive field values", async () => {
+    const result = buildMockResult({
+      steps: [
+        {
+          index: 0,
+          action: "type",
+          reasoning: "Typing email",
+          params: { role: "textbox", name: "Email", text: "user@test.com" },
+          context: { url: "http://localhost:3000/login", is_checkpoint: false },
+          findings: [],
+          success: true,
+          timestamp: "2026-03-18T10:00:01.000Z",
+        },
+      ],
+    })
+    const path = await generateReport(result)
+    const html = readFileSync(path, "utf-8")
+
+    expect(html).toContain("user@test.com")
+    expect(html).not.toContain("[REDACTED]")
+  })
+
+  test("strips credentials from target_url in report", async () => {
+    const result = buildMockResult({
+      config: {
+        ...buildMockResult().config,
+        target_url: "http://admin:secret@localhost:3000",
+      },
+    })
+    const path = await generateReport(result)
+    const html = readFileSync(path, "utf-8")
+
+    expect(html).not.toContain("admin")
+    expect(html).not.toContain("secret")
+    expect(html).toContain("localhost:3000")
+  })
+
   test("duration is formatted correctly", async () => {
     const result = buildMockResult({
       started_at: "2026-03-18T10:00:00.000Z",
