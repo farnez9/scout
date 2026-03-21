@@ -24,7 +24,7 @@ forbidden_actions:
 max_steps: 25
 
 # Timeout for browser actions in ms (default: 10000)
-action_timeout_ms: 10000
+action_timeout_ms: 5000
 
 # Screenshot width — for report and visual check (default: 960)
 screenshot_width: 960

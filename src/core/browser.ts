@@ -13,7 +13,7 @@ interface BrowserLaunchOptions {
 const DEFAULT_SCREENSHOT_WIDTH = 960
 const DEFAULT_VIDEO_DIR = "./outputs/videos"
 const DEFAULT_VIEWPORT = { width: 1280, height: 720 }
-const DEFAULT_ACTION_TIMEOUT_MS = 10_000
+const DEFAULT_ACTION_TIMEOUT_MS = 5_000
 const MAX_WAIT_MS = 3000
 const MAX_ELEMENTS_PER_SELECTOR = 5
 const MAX_ELEMENT_TEXT_LENGTH = 40
