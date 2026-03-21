@@ -7,6 +7,7 @@ import consola from "consola"
 import { BrowserController } from "./browser"
 import { Collector } from "./collector"
 import { validateAction } from "./guardrails"
+import { sanitizeUrl } from "./sanitize"
 import type {
   AgentConfig,
   AgentStep,
@@ -17,7 +18,17 @@ import type {
 
 const DEFAULT_MODEL = "claude-haiku-4-5"
 const DEFAULT_MAX_STEPS = 30
+const DEFAULT_RETRY_DELAY_S = 60
+const DEFAULT_MAX_RETRIES = 3
 const MIN_A11Y_TREE_LENGTH = 20
+
+function isRetryable(err: unknown): boolean {
+  return err instanceof Anthropic.RateLimitError || err instanceof Anthropic.APIConnectionError
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
 
 const PROMPTS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../prompts")
 
@@ -67,6 +78,32 @@ const TOOLS: Tool[] = [
         text: { type: "string", description: "Text to type into the input" },
       },
       required: ["role", "name", "text"],
+    },
+  },
+  {
+    name: "check",
+    description: "Check or uncheck a checkbox or toggle by its accessible role and name.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        role: { type: "string", description: "ARIA role (e.g. checkbox, switch)" },
+        name: { type: "string", description: "Accessible name of the element" },
+        checked: { type: "boolean", description: "true to check, false to uncheck" },
+      },
+      required: ["role", "name", "checked"],
+    },
+  },
+  {
+    name: "select_option",
+    description: "Select an option from a dropdown/select element by its accessible role and name.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        role: { type: "string", description: "ARIA role (e.g. combobox, listbox)" },
+        name: { type: "string", description: "Accessible name of the select element" },
+        value: { type: "string", description: "The option text or value to select" },
+      },
+      required: ["role", "name", "value"],
     },
   },
   {
@@ -123,11 +160,15 @@ function buildSystemPrompt(config: AgentConfig): string {
   const parts: string[] = []
 
   parts.push(`You are a web testing agent. Your goal: ${config.goal}`)
-  parts.push(`You are testing the application at: ${config.target_url}`)
+  parts.push(`You are testing the application at: ${sanitizeUrl(config.target_url)}`)
   parts.push("")
 
   if (config.allowed_paths?.length) {
     parts.push(`You may only navigate within these paths: ${config.allowed_paths.join(", ")}`)
+  }
+
+  if (config.forbidden_paths?.length) {
+    parts.push(`You must NEVER navigate to these paths: ${config.forbidden_paths.join(", ")}`)
   }
 
   if (config.forbidden_actions?.length) {
@@ -182,6 +223,7 @@ export async function runAgent(config: AgentConfig): Promise<RunResult> {
   const browser = new BrowserController({
     headless: true,
     screenshotWidth: config.screenshot_width,
+    actionTimeoutMs: config.action_timeout_ms,
     recording: config.recording,
     storageState: config.storage_state,
   })
@@ -224,27 +266,48 @@ export async function runAgent(config: AgentConfig): Promise<RunResult> {
       const claudeInput = collector.buildClaudeInput(context)
       messages.push({ role: "user", content: claudeInput })
 
-      // Call Claude API
+      // Call Claude API with retry for transient errors
+      const retryDelay = (config.retry_delay_s ?? DEFAULT_RETRY_DELAY_S) * 1000
+      const maxRetries = config.max_retries ?? DEFAULT_MAX_RETRIES
       let response: Anthropic.Message
-      try {
-        response = await client.messages.create({
-          model: config.model === "default" ? DEFAULT_MODEL : config.model,
-          max_tokens: 1024,
-          system: [{ type: "text", text: systemPrompt, cache_control: { type: "ephemeral" } }],
-          tools: TOOLS,
-          messages,
-        })
-      } catch (err) {
-        if (err instanceof Anthropic.AuthenticationError) {
-          throw new Error("Invalid or missing ANTHROPIC_API_KEY. Set it with: export ANTHROPIC_API_KEY=sk-...")
+      let lastError: unknown
+
+      for (let attempt = 0; attempt <= maxRetries; attempt++) {
+        try {
+          response = await client.messages.create({
+            model: config.model === "default" ? DEFAULT_MODEL : config.model,
+            max_tokens: 1024,
+            system: [{ type: "text", text: systemPrompt, cache_control: { type: "ephemeral" } }],
+            tools: TOOLS,
+            messages,
+          })
+          break
+        } catch (err) {
+          if (err instanceof Anthropic.AuthenticationError) {
+            throw new Error("Invalid or missing ANTHROPIC_API_KEY. Set it with: export ANTHROPIC_API_KEY=sk-...")
+          }
+
+          if (isRetryable(err) && attempt < maxRetries) {
+            const label = err instanceof Anthropic.RateLimitError ? "Rate limited" : "Connection error"
+            consola.warn(`${label} — retrying in ${config.retry_delay_s ?? DEFAULT_RETRY_DELAY_S}s (attempt ${attempt + 1}/${maxRetries})`)
+            await sleep(retryDelay)
+            lastError = err
+            continue
+          }
+
+          if (err instanceof Anthropic.RateLimitError) {
+            throw new Error("Anthropic API rate limit reached. Retries exhausted.")
+          }
+          if (err instanceof Anthropic.APIConnectionError) {
+            throw new Error("Cannot reach the Anthropic API. Retries exhausted.")
+          }
+          throw err
         }
-        if (err instanceof Anthropic.RateLimitError) {
-          throw new Error("Anthropic API rate limit reached. Wait a moment and try again.")
-        }
-        if (err instanceof Anthropic.APIConnectionError) {
-          throw new Error("Cannot reach the Anthropic API. Check your internet connection.")
-        }
-        throw err
+      }
+
+      // @ts-expect-error response is assigned in the loop or we threw
+      if (!response) {
+        throw lastError ?? new Error("API call failed after retries")
       }
 
       // Extract tool calls and text from response
@@ -416,6 +479,12 @@ async function executeAction(
       break
     case "type":
       await browser.type(input.role as string, input.name as string, input.text as string)
+      break
+    case "check":
+      await browser.check(input.role as string, input.name as string, input.checked as boolean)
+      break
+    case "select_option":
+      await browser.selectOption(input.role as string, input.name as string, input.value as string)
       break
     case "scroll":
       await browser.scroll(input.direction as "up" | "down", input.amount as number)

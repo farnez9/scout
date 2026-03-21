@@ -37,6 +37,33 @@ function checkNavigationAllowed(url: string, targetUrl: string, allowedPaths: st
   return { allowed: true }
 }
 
+function checkNavigationForbidden(url: string, targetUrl: string, forbiddenPaths: string[]): GuardrailResult {
+  if (forbiddenPaths.length === 0) {
+    return { allowed: true }
+  }
+
+  let pathname: string
+  try {
+    const resolved = new URL(url, targetUrl)
+    pathname = resolved.pathname
+  } catch {
+    return { allowed: false, reason: `Invalid URL: ${url}` }
+  }
+
+  const blocked = forbiddenPaths.find(
+    (prefix) => pathname === prefix || pathname.startsWith(prefix + "/"),
+  )
+
+  if (blocked) {
+    return {
+      allowed: false,
+      reason: `Navigation to "${pathname}" is forbidden (matches: ${blocked})`,
+    }
+  }
+
+  return { allowed: true }
+}
+
 function buildActionDescription(actionName: string, params: Record<string, unknown>): string {
   const parts: string[] = []
 
@@ -105,14 +132,27 @@ export async function validateAction(
   params: Record<string, unknown>,
   config: AgentConfig,
 ): Promise<GuardrailResult> {
-  if (actionName === "navigate" && config.allowed_paths?.length) {
-    const navResult = checkNavigationAllowed(
-      String(params.url),
-      config.target_url,
-      config.allowed_paths,
-    )
-    if (!navResult.allowed) {
-      return navResult
+  if (actionName === "navigate") {
+    if (config.allowed_paths?.length) {
+      const allowResult = checkNavigationAllowed(
+        String(params.url),
+        config.target_url,
+        config.allowed_paths,
+      )
+      if (!allowResult.allowed) {
+        return allowResult
+      }
+    }
+
+    if (config.forbidden_paths?.length) {
+      const forbidResult = checkNavigationForbidden(
+        String(params.url),
+        config.target_url,
+        config.forbidden_paths,
+      )
+      if (!forbidResult.allowed) {
+        return forbidResult
+      }
     }
   }
 

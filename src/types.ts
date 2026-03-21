@@ -11,9 +11,13 @@ export interface AgentConfig {
   model: string
   guardrail_model?: string
   allowed_paths?: string[]
+  forbidden_paths?: string[]
   forbidden_actions?: string[]
   style_targets?: string[]
   max_steps?: number
+  retry_delay_s?: number
+  max_retries?: number
+  action_timeout_ms?: number
   screenshot_width?: number
   recording: { enabled: boolean; output?: string }
   report: { enabled: boolean; output?: string }
@@ -41,7 +45,7 @@ export interface StyleSnapshot {
   padding: string
 }
 
-export type ActionType = "navigate" | "click" | "type" | "scroll" | "wait" | "done" | "error"
+export type ActionType = "navigate" | "click" | "type" | "check" | "select_option" | "scroll" | "wait" | "done" | "error"
 
 export interface CheckFinding {
   check: "functional" | "visual" | "styles"

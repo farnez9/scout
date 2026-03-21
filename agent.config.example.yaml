@@ -11,6 +11,9 @@ checks:
 # Only navigate within these path prefixes. Empty = no restriction.
 allowed_paths: []
 
+# Never navigate to these path prefixes. Empty = no restriction.
+forbidden_paths: []
+
 # Claude must never perform these actions
 forbidden_actions:
   - delete any account or data
@@ -19,6 +22,9 @@ forbidden_actions:
 
 # Max steps before agent stops (default: 30)
 max_steps: 25
+
+# Timeout for browser actions in ms (default: 10000)
+action_timeout_ms: 10000
 
 # Screenshot width — for report and visual check (default: 960)
 screenshot_width: 960

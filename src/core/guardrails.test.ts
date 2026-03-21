@@ -41,6 +41,56 @@ describe("guardrails — path checks", () => {
   })
 })
 
+describe("guardrails — forbidden path checks", () => {
+  const configWithForbidden: AgentConfig = {
+    ...baseConfig,
+    allowed_paths: [],
+    forbidden_paths: ["/settings", "/payments", "/admin"],
+  }
+
+  test("blocks navigation to /settings", async () => {
+    const result = await validateAction("navigate", { url: "http://localhost:3000/settings" }, configWithForbidden)
+    expect(result.allowed).toBe(false)
+    expect(result.reason).toContain("/settings")
+  })
+
+  test("blocks navigation to /settings/profile subpath", async () => {
+    const result = await validateAction("navigate", { url: "http://localhost:3000/settings/profile" }, configWithForbidden)
+    expect(result.allowed).toBe(false)
+  })
+
+  test("blocks navigation to /admin", async () => {
+    const result = await validateAction("navigate", { url: "http://localhost:3000/admin" }, configWithForbidden)
+    expect(result.allowed).toBe(false)
+  })
+
+  test("allows navigation to /dashboard", async () => {
+    const result = await validateAction("navigate", { url: "http://localhost:3000/dashboard" }, configWithForbidden)
+    expect(result.allowed).toBe(true)
+  })
+
+  test("allows any path when forbidden_paths is empty", async () => {
+    const config = { ...configWithForbidden, forbidden_paths: [] }
+    const result = await validateAction("navigate", { url: "http://localhost:3000/settings" }, config)
+    expect(result.allowed).toBe(true)
+  })
+
+  test("both allowed_paths and forbidden_paths apply together", async () => {
+    const config: AgentConfig = {
+      ...baseConfig,
+      allowed_paths: ["/dashboard", "/dashboard/settings"],
+      forbidden_paths: ["/dashboard/settings"],
+    }
+    // /dashboard is allowed and not forbidden
+    const r1 = await validateAction("navigate", { url: "http://localhost:3000/dashboard" }, config)
+    expect(r1.allowed).toBe(true)
+
+    // /dashboard/settings is allowed but also forbidden — forbidden wins
+    const r2 = await validateAction("navigate", { url: "http://localhost:3000/dashboard/settings" }, config)
+    expect(r2.allowed).toBe(false)
+  })
+})
+
 describe("guardrails — forbidden action checks (calls Haiku)", () => {
   test("blocks click on Delete Account button", async () => {
     const result = await validateAction("click", { role: "button", name: "Delete Account" }, baseConfig)
