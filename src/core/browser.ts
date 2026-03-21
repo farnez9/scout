@@ -5,6 +5,7 @@ import type { StyleSnapshot } from "../types"
 interface BrowserLaunchOptions {
   headless?: boolean
   screenshotWidth?: number
+  actionTimeoutMs?: number
   recording?: { enabled: boolean; output?: string }
   storageState?: string
 }
@@ -12,6 +13,7 @@ interface BrowserLaunchOptions {
 const DEFAULT_SCREENSHOT_WIDTH = 960
 const DEFAULT_VIDEO_DIR = "./outputs/videos"
 const DEFAULT_VIEWPORT = { width: 1280, height: 720 }
+const DEFAULT_ACTION_TIMEOUT_MS = 10_000
 const MAX_WAIT_MS = 3000
 const MAX_ELEMENTS_PER_SELECTOR = 5
 const MAX_ELEMENT_TEXT_LENGTH = 40
@@ -62,6 +64,7 @@ export class BrowserController {
 
     this.context = await this.browser.newContext(contextOptions)
     this.page = await this.context.newPage()
+    this.page.setDefaultTimeout(this.options.actionTimeoutMs ?? DEFAULT_ACTION_TIMEOUT_MS)
   }
 
   async navigate(url: string): Promise<void> {
@@ -82,6 +85,21 @@ export class BrowserController {
   async type(role: string, name: string, text: string): Promise<void> {
     const page = this.requirePage()
     await page.getByRole(role as Parameters<Page["getByRole"]>[0], { name }).fill(text)
+  }
+
+  async check(role: string, name: string, checked: boolean): Promise<void> {
+    const page = this.requirePage()
+    const locator = page.getByRole(role as Parameters<Page["getByRole"]>[0], { name })
+    if (checked) {
+      await locator.check()
+    } else {
+      await locator.uncheck()
+    }
+  }
+
+  async selectOption(role: string, name: string, value: string): Promise<void> {
+    const page = this.requirePage()
+    await page.getByRole(role as Parameters<Page["getByRole"]>[0], { name }).selectOption(value)
   }
 
   async scroll(direction: "up" | "down", amount: number): Promise<void> {
