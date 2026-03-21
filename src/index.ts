@@ -1,6 +1,7 @@
 import { defineCommand, runMain } from "citty"
 import { runCommand } from "./commands/run"
 import { configCommand } from "./commands/config"
+import { authCommand } from "./commands/auth"
 
 const main = defineCommand({
   meta: {
@@ -11,6 +12,7 @@ const main = defineCommand({
   subCommands: {
     run: runCommand,
     config: configCommand,
+    auth: authCommand,
   },
 })
 

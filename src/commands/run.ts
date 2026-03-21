@@ -2,6 +2,8 @@ import { defineCommand } from "citty"
 import { loadConfig } from "c12"
 import { defu } from "defu"
 import consola from "consola"
+import { existsSync } from "fs"
+import { resolve } from "path"
 import { runAgent } from "../core/agent"
 import { generateReport } from "../core/reporter"
 import { readScoutConfig } from "./config"
@@ -116,6 +118,15 @@ export const runCommand = defineCommand({
     if (!merged.model) {
       consola.error('model is required — set it in config or pass --model (use "default" for claude-haiku-4-5)')
       process.exit(1)
+    }
+
+    if (merged.storage_state) {
+      const authPath = resolve(merged.storage_state)
+      if (!existsSync(authPath)) {
+        consola.error(`Storage state file not found: ${authPath}`)
+        consola.info("Run scout auth first: scout auth --url <login-page>")
+        process.exit(1)
+      }
     }
 
     // After validation, all required fields are present
