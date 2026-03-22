@@ -3,6 +3,10 @@
   "module": "index.ts",
   "type": "module",
   "private": true,
+  "license": "MIT",
+  "bin": {
+    "scout": "./src/index.ts"
+  },
   "devDependencies": {
     "@types/bun": "latest"
   },
