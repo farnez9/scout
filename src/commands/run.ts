@@ -29,6 +29,10 @@ export const runCommand = defineCommand({
       description: "Path to config file (YAML, JSON, or TS)",
       required: false,
     },
+    name: {
+      type: "string",
+      description: "Run name (used as prefix for report and video filenames)",
+    },
     url: {
       type: "string",
       description: "Override target URL",
@@ -41,10 +45,9 @@ export const runCommand = defineCommand({
       type: "string",
       description: "Comma-separated checks to run (functional,visual,styles)",
     },
-    headless: {
+    visible: {
       type: "boolean",
-      description: "Run browser in headless mode",
-      default: true,
+      description: "Show the browser window (default: hidden)",
     },
     model: {
       type: "string",
@@ -61,6 +64,10 @@ export const runCommand = defineCommand({
     format: {
       type: "string",
       description: 'Report format: "html", "json", or "both"',
+    },
+    "interaction-mode": {
+      type: "string",
+      description: 'Interaction mode: "auto", "confirm", or "supervised"',
     },
   },
   async run({ args }) {
@@ -88,14 +95,16 @@ export const runCommand = defineCommand({
     // Build CLI overrides
     const cliOverrides: Partial<AgentConfig> = {}
 
+    if (args.name) cliOverrides.name = args.name
     if (args.url) cliOverrides.target_url = args.url
     if (args.goal) cliOverrides.goal = args.goal
     if (args.model) cliOverrides.model = args.model
     if (args.checks) cliOverrides.checks = parseChecks(args.checks) as ChecksConfig
     if (args["report-output"]) cliOverrides.report = { ...(loaded.report ?? { enabled: true }), output: args["report-output"] } as AgentConfig["report"]
     if (args["video-output"]) cliOverrides.recording = { ...loaded.recording, output: args["video-output"] } as AgentConfig["recording"]
-    if (args.headless !== undefined) cliOverrides.headless = args.headless as boolean
+    if (args.visible) cliOverrides.visible = true
     if (args.format) cliOverrides.report = { ...(loaded.report ?? { enabled: true }), format: args.format as AgentConfig["report"]["format"] } as AgentConfig["report"]
+    if (args["interaction-mode"]) cliOverrides.interaction_mode = args["interaction-mode"] as AgentConfig["interaction_mode"]
 
     // CLI flags win over config file
     const merged = defu(cliOverrides, loaded)

@@ -1,12 +1,35 @@
 {
   "name": "scout",
+  "version": "0.1.0",
+  "description": "AI-powered web testing agent — point it at your app and let Claude find bugs",
   "module": "index.ts",
   "type": "module",
-  "private": true,
   "license": "MIT",
   "bin": {
     "scout": "./src/index.ts"
   },
+  "files": [
+    "src/",
+    "LICENSE",
+    "README.md",
+    "agent.config.example.yaml"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/farnez9/scout"
+  },
+  "keywords": [
+    "testing",
+    "qa",
+    "web-testing",
+    "ai",
+    "claude",
+    "playwright",
+    "automation",
+    "accessibility",
+    "visual-testing",
+    "cli"
+  ],
   "devDependencies": {
     "@types/bun": "latest"
   },

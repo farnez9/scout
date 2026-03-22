@@ -1,4 +1,6 @@
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright"
+import { renameSync } from "fs"
+import { resolve, dirname, extname } from "path"
 import sharp from "sharp"
 import type { StyleSnapshot } from "../types"
 
@@ -8,6 +10,7 @@ interface BrowserLaunchOptions {
   actionTimeoutMs?: number
   recording?: { enabled: boolean; output?: string }
   storageState?: string
+  name?: string
 }
 
 const DEFAULT_SCREENSHOT_WIDTH = 960
@@ -190,6 +193,21 @@ export class BrowserController {
     }
 
     this.page = null
+
+    // Rename video file to use the run name if provided
+    if (videoPath && this.options.name) {
+      const dir = dirname(videoPath)
+      const ext = extname(videoPath)
+      const timestamp = new Date().toISOString().replace(/:/g, "-").replace(/\.\d+Z$/, "")
+      const newPath = resolve(dir, `${this.options.name}-${timestamp}${ext}`)
+      try {
+        renameSync(videoPath, newPath)
+        videoPath = newPath
+      } catch {
+        // Keep original path if rename fails
+      }
+    }
+
     return videoPath
   }
 

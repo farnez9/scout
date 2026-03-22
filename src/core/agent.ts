@@ -7,6 +7,7 @@ import consola from "consola"
 import { BrowserController } from "./browser"
 import { Collector } from "./collector"
 import { validateAction } from "./guardrails"
+import { promptForAction, promptForGuardrailOverride } from "./prompt"
 import { sanitizeUrl } from "./sanitize"
 import type {
   AgentConfig,
@@ -234,11 +235,12 @@ export async function runAgent(config: AgentConfig): Promise<RunResult> {
   const client = new Anthropic()
 
   const browser = new BrowserController({
-    headless: config.headless ?? true,
+    headless: !(config.visible ?? false),
     screenshotWidth: config.screenshot_width,
     actionTimeoutMs: config.action_timeout_ms,
     recording: config.recording,
     storageState: config.storage_state,
+    name: config.name,
   })
 
   await browser.launch()
@@ -253,6 +255,7 @@ export async function runAgent(config: AgentConfig): Promise<RunResult> {
   let isCheckpoint = true // first step is always a checkpoint
   let summary = ""
   let isDone = false
+  let interactionMode = config.interaction_mode ?? "auto"
   let videoPath: string | undefined
   let totalInputTokens = 0
   let totalOutputTokens = 0
@@ -387,18 +390,67 @@ export async function runAgent(config: AgentConfig): Promise<RunResult> {
         action = toolUse.name as ActionType
         actionParams = input
 
+        // Confirm mode: prompt user before every action
+        if (interactionMode === "confirm") {
+          const response = await promptForAction(stepIndex, toolUse.name, input, reasoning)
+          if (response === "block") {
+            consola.info("Run blocked by user")
+            isDone = true
+            summary = "Run stopped by user in confirm mode."
+            toolResults.push({ type: "tool_result", tool_use_id: toolUse.id, content: "Run stopped by user.", is_error: true })
+            break
+          }
+          if (response === "skip") {
+            actionSuccess = false
+            actionError = "Action skipped by user"
+            toolResults.push({ type: "tool_result", tool_use_id: toolUse.id, content: "Action skipped by user.", is_error: true })
+            continue
+          }
+          if (response === "auto") {
+            interactionMode = "auto"
+            consola.info("Switched to auto mode for remaining steps")
+          }
+          // "accept" falls through to normal execution
+        }
+
         const guardrailResult = await validateAction(toolUse.name, input, config)
         if (!guardrailResult.allowed) {
-          consola.warn(`Guardrail blocked: ${guardrailResult.reason}`)
-          actionSuccess = false
-          actionError = guardrailResult.reason
-          toolResults.push({
-            type: "tool_result",
-            tool_use_id: toolUse.id,
-            content: `Blocked: ${guardrailResult.reason}`,
-            is_error: true,
-          })
-          continue
+          // Supervised mode: let user override guardrail blocks
+          if (interactionMode === "supervised") {
+            const response = await promptForGuardrailOverride(stepIndex, toolUse.name, input, guardrailResult.reason!)
+            if (response === "accept") {
+              consola.info("Guardrail overridden by user")
+              // Fall through to execute the action
+            } else if (response === "block") {
+              consola.info("Run blocked by user")
+              isDone = true
+              summary = "Run stopped by user in supervised mode."
+              toolResults.push({ type: "tool_result", tool_use_id: toolUse.id, content: "Run stopped by user.", is_error: true })
+              break
+            } else {
+              // skip
+              actionSuccess = false
+              actionError = guardrailResult.reason
+              toolResults.push({
+                type: "tool_result",
+                tool_use_id: toolUse.id,
+                content: `Blocked: ${guardrailResult.reason}`,
+                is_error: true,
+              })
+              continue
+            }
+          } else {
+            consola.warn(`Guardrail blocked: ${guardrailResult.reason}`)
+            actionSuccess = false
+            actionError = guardrailResult.reason
+            toolResults.push({
+              type: "tool_result",
+              tool_use_id: toolUse.id,
+              content: `Blocked: ${guardrailResult.reason}`,
+              is_error: true,
+            })
+            continue
+          }
         }
 
         try {

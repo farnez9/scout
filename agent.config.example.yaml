@@ -2,6 +2,9 @@ target_url: http://localhost:3000
 goal: "Test the login and onboarding flow"
 model: default
 
+# Run name — used as prefix for report and video filenames (default: "report")
+# name: login-flow
+
 # Which checks to run — any combination, all default to true
 checks:
   functional: true   # a11y tree — navigation, interactions, form validation
@@ -36,6 +39,15 @@ style_targets:
   - input, textarea
   - a
   - p
+
+# Show the browser window (default: false — runs headless)
+# visible: true
+
+# Interaction mode — controls whether the agent pauses for confirmation
+# auto (default) — no pauses, fully autonomous
+# confirm — pause before every action, wait for user input
+# supervised — pause only when a guardrail blocks an action
+# interaction_mode: auto
 
 recording:
   enabled: true

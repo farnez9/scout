@@ -59,22 +59,22 @@ describe("CLI --format flag", () => {
     expect(merged.report!.format).toBeUndefined()
   })
 
-  test("CLI headless override merges correctly", () => {
+  test("CLI visible override merges correctly", () => {
     const baseConfig: Partial<AgentConfig> = {
       target_url: "http://localhost:3000",
-      headless: true,
+      visible: false,
     }
-    const cliOverrides: Partial<AgentConfig> = { headless: false }
+    const cliOverrides: Partial<AgentConfig> = { visible: true }
     const merged = defu(cliOverrides, baseConfig)
-    expect(merged.headless).toBe(false)
+    expect(merged.visible).toBe(true)
   })
 
-  test("headless defaults to true when not in config", () => {
+  test("visible defaults to false when not in config", () => {
     const baseConfig: Partial<AgentConfig> = {
       target_url: "http://localhost:3000",
     }
     const merged = defu({} as Partial<AgentConfig>, baseConfig)
-    // headless should be undefined, which agent.ts treats as true
-    expect(merged.headless ?? true).toBe(true)
+    // visible should be undefined, which agent.ts treats as false (headless)
+    expect(merged.visible ?? false).toBe(false)
   })
 })

@@ -7,6 +7,7 @@ export interface ChecksConfig {
 export interface AgentConfig {
   target_url: string
   goal: string
+  name?: string
   checks: ChecksConfig
   model: string
   guardrail_model?: string
@@ -19,7 +20,8 @@ export interface AgentConfig {
   max_retries?: number
   action_timeout_ms?: number
   screenshot_width?: number
-  headless?: boolean
+  visible?: boolean
+  interaction_mode?: "auto" | "confirm" | "supervised"
   recording: { enabled: boolean; output?: string }
   report: { enabled: boolean; format?: "html" | "json" | "both"; output?: string }
   storage_state?: string

@@ -92,14 +92,16 @@ bun run src/index.ts run --config ./agent.config.yaml --report-output ./my-repor
 | Flag | Type | Description |
 |---|---|---|
 | `--config` | string | Path to config file (YAML, JSON, or TS) |
+| `--name` | string | Run name — used as prefix for report and video filenames |
 | `--url` | string | Override `target_url` from config |
 | `--goal` | string | Override `goal` from config |
 | `--checks` | string | Comma-separated checks to run: `functional`, `visual`, `styles` |
-| `--headless` | boolean | Run browser in headless mode (default: `true`) |
+| `--visible` | boolean | Show the browser window (default: hidden) |
 | `--model` | string | Override Claude model (`default` uses `claude-haiku-4-5`) |
 | `--report-output` | string | Override report output directory |
 | `--video-output` | string | Override video output directory |
 | `--format` | string | Report format: `html`, `json`, or `both` |
+| `--interaction-mode` | string | `auto` (default), `confirm`, or `supervised` |
 
 CLI flags override config file values.
 
@@ -183,6 +185,7 @@ Full config file with all options and defaults:
 target_url: http://localhost:3000
 goal: "Test the login and onboarding flow"
 model: default                    # "default" → claude-haiku-4-5, or any Claude model ID
+name: login-flow                  # optional — prefix for report and video filenames (default: "report")
 
 checks:
   functional: true                # a11y tree — navigation, interactions, form validation
@@ -213,6 +216,8 @@ max_retries: 3                    # max retries for rate limit or connection err
 screenshot_width: 960             # screenshot resize width in pixels
 guardrail_model: claude-haiku-4-5 # model used for forbidden action checks
 storage_state: ./auth.json        # Playwright storage state for pre-authenticated sessions
+visible: false                    # show the browser window (default: false — headless)
+interaction_mode: auto            # auto | confirm | supervised
 
 style_targets:                    # CSS selectors for style extraction
   - button
@@ -301,6 +306,41 @@ bun run src/index.ts run --config ./config.yaml --checks visual,styles
 bun run src/index.ts run --config ./config.yaml --checks functional,visual,styles
 ```
 
+## Interaction modes
+
+Control how much autonomy the agent has during a run. The browser is hidden by default — set `visible: true` in your config or pass `--visible` to watch the browser while using `confirm` or `supervised` mode.
+
+### auto (default)
+
+Fully autonomous — the agent runs without pausing.
+
+### confirm
+
+Pause before every action. The agent shows what it wants to do and waits for your input:
+
+- **[a]ccept** — execute this action
+- **[s]kip** — skip this action, tell Claude it was skipped
+- **[b]lock** — stop the entire run
+- **[A]uto-accept** — switch to auto mode for the remaining steps
+
+```bash
+scout run --config ./config.yaml --interaction-mode confirm
+```
+
+### supervised
+
+Same as auto, but pauses when a guardrail blocks an action (forbidden action or navigation outside allowed paths). You can then:
+
+- **[a]llow** — override the guardrail and execute anyway
+- **[s]kip** — keep the block, skip the action
+- **[b]lock** — stop the run
+
+Useful for building trust with a new config — let the agent run freely but intervene when it hits a boundary you set.
+
+```bash
+scout run --config ./config.yaml --interaction-mode supervised
+```
+
 ## Agent tools
 
 These are the actions Claude can perform during a run:
@@ -343,7 +383,7 @@ bun run src/index.ts run --config ./config.yaml --format both
 
 **JSON reports** contain the same data (without embedded screenshots) for CI integration or programmatic processing.
 
-Reports are saved to `./outputs/reports/report-{timestamp}.html` (or `.json`) by default.
+Reports are saved to `./outputs/reports/{name}-{timestamp}.html` (or `.json`). The `{name}` defaults to `report` unless you set `name` in config or pass `--name` via CLI. Videos follow the same naming pattern when a name is set.
 
 At the end of each run, Scout prints token usage and estimated cost based on the model used.
 

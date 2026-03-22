@@ -231,3 +231,49 @@ describe("reporter — token usage in HTML", () => {
     expect(html).not.toContain("Cost:")
   })
 })
+
+// --- Run name in filenames ---
+
+describe("reporter — run name prefix", () => {
+  test("uses config.name as filename prefix when set", async () => {
+    const result = buildMockResult({
+      config: { ...buildMockResult().config, name: "login-flow" },
+    })
+    const path = await generateReport(result)
+    const filename = path.split("/").pop()!
+
+    expect(filename).toMatch(/^login-flow-/)
+    expect(filename.endsWith(".html")).toBe(true)
+  })
+
+  test("defaults to 'report' prefix when name is not set", async () => {
+    const result = buildMockResult()
+    const path = await generateReport(result)
+    const filename = path.split("/").pop()!
+
+    expect(filename).toMatch(/^report-/)
+  })
+
+  test("name prefix applies to JSON format too", async () => {
+    const result = buildMockResult({
+      config: { ...buildMockResult().config, name: "checkout", report: { enabled: true, format: "json", output: TEST_OUTPUT_DIR } },
+    })
+    const path = await generateReport(result)
+    const filename = path.split("/").pop()!
+
+    expect(filename).toMatch(/^checkout-/)
+    expect(filename.endsWith(".json")).toBe(true)
+  })
+
+  test("name prefix applies to both HTML and JSON in 'both' mode", async () => {
+    const result = buildMockResult({
+      config: { ...buildMockResult().config, name: "signup", report: { enabled: true, format: "both", output: TEST_OUTPUT_DIR } },
+    })
+    const htmlPath = await generateReport(result)
+    const jsonPath = htmlPath.replace(".html", ".json")
+
+    expect(htmlPath.split("/").pop()!).toMatch(/^signup-/)
+    expect(existsSync(jsonPath)).toBe(true)
+    expect(jsonPath.split("/").pop()!).toMatch(/^signup-/)
+  })
+})

@@ -350,7 +350,7 @@ report:
     expect(stdout).toContain("url")
     expect(stdout).toContain("goal")
     expect(stdout).toContain("checks")
-    expect(stdout).toContain("headless")
+    expect(stdout).toContain("visible")
     expect(stdout).toContain("model")
     expect(stdout).toContain("report-output")
     expect(stdout).toContain("video-output")

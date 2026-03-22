@@ -225,18 +225,19 @@ export async function generateReport(result: RunResult): Promise<string> {
   mkdirSync(outputDir, { recursive: true })
 
   const timestamp = formatTimestamp(result.started_at)
+  const prefix = result.config.name ?? "report"
   const format = result.config.report.format ?? "html"
   let primaryPath = ""
 
   if (format === "html" || format === "both") {
-    const htmlPath = resolve(outputDir, `report-${timestamp}.html`)
+    const htmlPath = resolve(outputDir, `${prefix}-${timestamp}.html`)
     writeFileSync(htmlPath, buildHtml(result), "utf-8")
     consola.success(`HTML report: ${htmlPath}`)
     primaryPath = htmlPath
   }
 
   if (format === "json" || format === "both") {
-    const jsonPath = resolve(outputDir, `report-${timestamp}.json`)
+    const jsonPath = resolve(outputDir, `${prefix}-${timestamp}.json`)
     writeFileSync(jsonPath, buildJson(result), "utf-8")
     consola.success(`JSON report: ${jsonPath}`)
     if (format === "json") primaryPath = jsonPath
