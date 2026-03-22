@@ -54,7 +54,7 @@ describe("CLI --format flag", () => {
     const baseConfig: Partial<AgentConfig> = {
       report: { enabled: true, output: "./outputs/reports" },
     }
-    const merged = defu({}, baseConfig)
+    const merged = defu({} as Partial<AgentConfig>, baseConfig)
     // format should be undefined, which reporter treats as "html"
     expect(merged.report!.format).toBeUndefined()
   })
@@ -73,7 +73,7 @@ describe("CLI --format flag", () => {
     const baseConfig: Partial<AgentConfig> = {
       target_url: "http://localhost:3000",
     }
-    const merged = defu({}, baseConfig)
+    const merged = defu({} as Partial<AgentConfig>, baseConfig)
     // headless should be undefined, which agent.ts treats as true
     expect(merged.headless ?? true).toBe(true)
   })

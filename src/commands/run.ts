@@ -3,7 +3,7 @@ import { loadConfig } from "c12"
 import { defu } from "defu"
 import consola from "consola"
 import { existsSync } from "fs"
-import { resolve } from "path"
+import { resolve, dirname } from "path"
 import { runAgent } from "../core/agent"
 import { generateReport } from "../core/reporter"
 import { readScoutConfig } from "./config"
@@ -126,13 +126,22 @@ export const runCommand = defineCommand({
       process.exit(1)
     }
 
+    // Resolve all relative paths against the config file's directory
+    const configDir = dirname(resolve(configPath))
+
     if (merged.storage_state) {
-      const authPath = resolve(merged.storage_state)
-      if (!existsSync(authPath)) {
-        consola.error(`Storage state file not found: ${authPath}`)
+      merged.storage_state = resolve(configDir, merged.storage_state)
+      if (!existsSync(merged.storage_state)) {
+        consola.error(`Storage state file not found: ${merged.storage_state}`)
         consola.info("Run scout auth first: scout auth --url <login-page>")
         process.exit(1)
       }
+    }
+    if (merged.recording?.output) {
+      merged.recording.output = resolve(configDir, merged.recording.output)
+    }
+    if (merged.report?.output) {
+      merged.report.output = resolve(configDir, merged.report.output)
     }
 
     // After validation, all required fields are present
