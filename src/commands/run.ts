@@ -58,6 +58,10 @@ export const runCommand = defineCommand({
       type: "string",
       description: "Override video output directory",
     },
+    format: {
+      type: "string",
+      description: 'Report format: "html", "json", or "both"',
+    },
   },
   async run({ args }) {
     // Resolve config path: CLI flag → stored default → error
@@ -90,6 +94,8 @@ export const runCommand = defineCommand({
     if (args.checks) cliOverrides.checks = parseChecks(args.checks) as ChecksConfig
     if (args["report-output"]) cliOverrides.report = { ...(loaded.report ?? { enabled: true }), output: args["report-output"] } as AgentConfig["report"]
     if (args["video-output"]) cliOverrides.recording = { ...loaded.recording, output: args["video-output"] } as AgentConfig["recording"]
+    if (args.headless !== undefined) cliOverrides.headless = args.headless as boolean
+    if (args.format) cliOverrides.report = { ...(loaded.report ?? { enabled: true }), format: args.format as AgentConfig["report"]["format"] } as AgentConfig["report"]
 
     // CLI flags win over config file
     const merged = defu(cliOverrides, loaded)

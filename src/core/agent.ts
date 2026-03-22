@@ -22,6 +22,19 @@ const DEFAULT_RETRY_DELAY_S = 60
 const DEFAULT_MAX_RETRIES = 3
 const MIN_A11Y_TREE_LENGTH = 20
 
+// Token pricing per million tokens (as of 2025)
+const TOKEN_PRICING: Record<string, { input: number; output: number }> = {
+  "claude-haiku-4-5": { input: 0.80, output: 4.00 },
+  "claude-sonnet-4-5": { input: 3.00, output: 15.00 },
+  "claude-opus-4": { input: 15.00, output: 75.00 },
+}
+const FALLBACK_PRICING = { input: 0.80, output: 4.00 }
+
+function estimateCost(model: string, inputTokens: number, outputTokens: number): number {
+  const pricing = TOKEN_PRICING[model] ?? FALLBACK_PRICING
+  return (inputTokens * pricing.input + outputTokens * pricing.output) / 1_000_000
+}
+
 function isRetryable(err: unknown): boolean {
   return err instanceof Anthropic.RateLimitError || err instanceof Anthropic.APIConnectionError
 }
@@ -221,7 +234,7 @@ export async function runAgent(config: AgentConfig): Promise<RunResult> {
   const client = new Anthropic()
 
   const browser = new BrowserController({
-    headless: true,
+    headless: config.headless ?? true,
     screenshotWidth: config.screenshot_width,
     actionTimeoutMs: config.action_timeout_ms,
     recording: config.recording,
@@ -239,7 +252,11 @@ export async function runAgent(config: AgentConfig): Promise<RunResult> {
   let previousA11yHash: number | null = null
   let isCheckpoint = true // first step is always a checkpoint
   let summary = ""
+  let isDone = false
   let videoPath: string | undefined
+  let totalInputTokens = 0
+  let totalOutputTokens = 0
+  const resolvedModel = config.model === "default" ? DEFAULT_MODEL : config.model
 
   try {
     // Navigate to starting URL
@@ -249,6 +266,7 @@ export async function runAgent(config: AgentConfig): Promise<RunResult> {
     for (let stepIndex = 0; stepIndex < maxSteps; stepIndex++) {
       // Collect page context
       const context = await collector.collect(isCheckpoint)
+      consola.info(`[${stepIndex + 1}/${maxSteps}] ${context.url}`)
 
       // A11y tree fallback: if tree is empty/too short, force checkpoint for screenshot
       if (config.checks.functional && (!context.a11y_tree || context.a11y_tree.length < MIN_A11Y_TREE_LENGTH)) {
@@ -275,12 +293,14 @@ export async function runAgent(config: AgentConfig): Promise<RunResult> {
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
         try {
           response = await client.messages.create({
-            model: config.model === "default" ? DEFAULT_MODEL : config.model,
+            model: resolvedModel,
             max_tokens: 1024,
             system: [{ type: "text", text: systemPrompt, cache_control: { type: "ephemeral" } }],
             tools: TOOLS,
             messages,
           })
+          totalInputTokens += response.usage.input_tokens
+          totalOutputTokens += response.usage.output_tokens
           break
         } catch (err) {
           if (err instanceof Anthropic.AuthenticationError) {
@@ -336,7 +356,6 @@ export async function runAgent(config: AgentConfig): Promise<RunResult> {
       let actionParams: Record<string, unknown> = {}
       let actionSuccess = true
       let actionError: string | undefined
-      let isDone = false
 
       for (const toolUse of toolUseBlocks) {
         const input = toolUse.input as Record<string, unknown>
@@ -444,21 +463,30 @@ export async function runAgent(config: AgentConfig): Promise<RunResult> {
     }
   }
 
+  const cost = estimateCost(resolvedModel, totalInputTokens, totalOutputTokens)
+
   const result: RunResult = {
     config,
     goal: config.goal,
     steps,
     findings: allFindings,
-    success: steps.length > 0 && steps.every((s) => s.success),
+    success: isDone || (steps.length > 0 && steps.every((s) => s.success)),
     summary: summary || "Run ended without explicit completion.",
     video_path: videoPath,
-    report_path: undefined, // Phase 5
+    report_path: undefined,
     started_at: startedAt,
     finished_at: new Date().toISOString(),
     total_steps: steps.length,
+    token_usage: {
+      input_tokens: totalInputTokens,
+      output_tokens: totalOutputTokens,
+      estimated_cost: cost,
+    },
   }
 
   consola.info(`Run finished: ${result.total_steps} steps, ${result.findings.length} findings`)
+  consola.info(`Tokens: ${totalInputTokens} input, ${totalOutputTokens} output`)
+  consola.info(`Estimated cost: $${cost.toFixed(4)}`)
   return result
 }
 
