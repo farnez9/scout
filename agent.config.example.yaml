@@ -43,4 +43,5 @@ recording:
 
 report:
   enabled: true
+  format: html        # html | json | both
   output: ./outputs/reports

@@ -187,6 +187,7 @@ function buildHtml(result: RunResult): string {
     <span><strong>Findings:</strong> ${result.findings.length}</span>
     <span><strong>Duration:</strong> ${escapeHtml(duration)}</span>
     <span><strong>Checks:</strong> ${escapeHtml(activeChecks.join(", "))}</span>
+    ${result.token_usage ? `<span><strong>Cost:</strong> $${result.token_usage.estimated_cost.toFixed(4)} (${result.token_usage.input_tokens} in / ${result.token_usage.output_tokens} out)</span>` : ""}
   </div>
 </div>
 
@@ -208,14 +209,38 @@ ${result.video_path ? `<div class="section"><h2>Video</h2><p>${escapeHtml(result
 </html>`
 }
 
+function buildJson(result: RunResult): string {
+  const stripped = {
+    ...result,
+    steps: result.steps.map((step) => ({
+      ...step,
+      context: { ...step.context, screenshot_b64: undefined },
+    })),
+  }
+  return JSON.stringify(stripped, null, 2)
+}
+
 export async function generateReport(result: RunResult): Promise<string> {
   const outputDir = result.config.report.output ?? DEFAULT_OUTPUT_DIR
   mkdirSync(outputDir, { recursive: true })
 
   const timestamp = formatTimestamp(result.started_at)
-  const reportPath = resolve(outputDir, `report-${timestamp}.html`)
-  writeFileSync(reportPath, buildHtml(result), "utf-8")
-  consola.success(`HTML report: ${reportPath}`)
+  const format = result.config.report.format ?? "html"
+  let primaryPath = ""
 
-  return reportPath
+  if (format === "html" || format === "both") {
+    const htmlPath = resolve(outputDir, `report-${timestamp}.html`)
+    writeFileSync(htmlPath, buildHtml(result), "utf-8")
+    consola.success(`HTML report: ${htmlPath}`)
+    primaryPath = htmlPath
+  }
+
+  if (format === "json" || format === "both") {
+    const jsonPath = resolve(outputDir, `report-${timestamp}.json`)
+    writeFileSync(jsonPath, buildJson(result), "utf-8")
+    consola.success(`JSON report: ${jsonPath}`)
+    if (format === "json") primaryPath = jsonPath
+  }
+
+  return primaryPath
 }
