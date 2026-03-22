@@ -19,8 +19,9 @@ export interface AgentConfig {
   max_retries?: number
   action_timeout_ms?: number
   screenshot_width?: number
+  headless?: boolean
   recording: { enabled: boolean; output?: string }
-  report: { enabled: boolean; output?: string }
+  report: { enabled: boolean; format?: "html" | "json" | "both"; output?: string }
   storage_state?: string
 }
 
@@ -78,4 +79,5 @@ export interface RunResult {
   started_at: string
   finished_at: string
   total_steps: number
+  token_usage?: { input_tokens: number; output_tokens: number; estimated_cost: number }
 }
