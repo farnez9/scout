@@ -18,6 +18,7 @@ const MAX_WAIT_MS = 3000
 const MAX_ELEMENTS_PER_SELECTOR = 5
 const MAX_ELEMENT_TEXT_LENGTH = 40
 const JPEG_QUALITY = 80
+const MAX_A11Y_TREE_LENGTH = 8_000
 
 interface BrowserStyleResult {
   selector: string
@@ -120,7 +121,13 @@ export class BrowserController {
 
   async getA11ySnapshot(): Promise<string> {
     const page = this.requirePage()
-    return await page.locator("body").ariaSnapshot()
+    const raw = await page.locator("body").ariaSnapshot()
+    if (raw.length <= MAX_A11Y_TREE_LENGTH) return raw
+    const truncated = raw.slice(0, MAX_A11Y_TREE_LENGTH)
+    const lastNewline = truncated.lastIndexOf("\n")
+    const clean = lastNewline > 0 ? truncated.slice(0, lastNewline) : truncated
+    const remaining = raw.slice(clean.length).split("\n").filter(Boolean).length
+    return `${clean}\n[truncated — ${remaining} more elements]`
   }
 
   async screenshot(): Promise<string> {
