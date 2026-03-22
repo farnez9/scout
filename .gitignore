@@ -46,3 +46,6 @@ auth.json
 # build plan (not part of the product)
 CLAUDE.md
 TODO.md
+
+# test mock app
+test-app/
