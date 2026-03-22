@@ -1,6 +1,8 @@
 # Scout
 
-AI-powered web testing agent. Point it at a URL, give it a goal, and it navigates your app autonomously using a real browser — checking functionality, visual layout, and style consistency. Generates an HTML report with screenshots, findings, and a recorded video of the full session.
+AI-powered web testing agent for developers. Point it at your localhost or staging URL, give it a goal, and it navigates your app autonomously using a real browser — checking functionality, visual layout, and style consistency. Generates a report with screenshots, findings, and a recorded video of the full session.
+
+Scout is a **developer tool** — designed to test your own applications. It uses Playwright's Chromium which is detectable as automation, so it won't work against sites with bot protection (Cloudflare, reCAPTCHA, etc.), and that's intentional. Login screens, payment flows, and other protected pages on third-party sites will block it.
 
 Scout uses Claude as the reasoning engine and Playwright for browser control.
 
@@ -43,6 +45,7 @@ recording:
 
 report:
   enabled: true
+  format: html
   output: ./outputs/reports
 ```
 
@@ -52,7 +55,13 @@ Run it:
 bun run src/index.ts run --config ./agent.config.yaml
 ```
 
-When the run finishes, open the HTML report in your browser. It contains every step the agent took, screenshots, and all findings.
+Or if you've linked the binary (`bun link`):
+
+```bash
+scout run --config ./agent.config.yaml
+```
+
+When the run finishes, open the report with `scout report` or find it in `./outputs/reports/`. It contains every step the agent took, screenshots, findings, and estimated cost.
 
 ## Commands
 
@@ -90,6 +99,7 @@ bun run src/index.ts run --config ./agent.config.yaml --report-output ./my-repor
 | `--model` | string | Override Claude model (`default` uses `claude-haiku-4-5`) |
 | `--report-output` | string | Override report output directory |
 | `--video-output` | string | Override video output directory |
+| `--format` | string | Report format: `html`, `json`, or `both` |
 
 CLI flags override config file values.
 
@@ -145,6 +155,25 @@ bun run src/index.ts config delete
 
 With a default set, you can run `bun run src/index.ts run` without `--config`.
 
+### `report` — Open the last report
+
+```bash
+# Open the most recent report in your default browser
+bun run src/index.ts report
+
+# Search in a custom directory
+bun run src/index.ts report --dir ./my-reports
+```
+
+**Flags:**
+
+| Flag | Type | Description |
+|---|---|---|
+| `--dir` | string | Report directory to search (default: `./outputs/reports`) |
+| `--last` | boolean | Open the last generated report (default: `true`) |
+
+Finds the most recently modified `.html` or `.json` report in the output directory and opens it.
+
 ## Config reference
 
 Full config file with all options and defaults:
@@ -166,6 +195,7 @@ recording:
 
 report:
   enabled: true
+  format: html                    # html | json | both
   output: ./outputs/reports       # default output directory
 
 # Optional
@@ -290,15 +320,32 @@ These are the actions Claude can perform during a run:
 
 ## Reports
 
-Each run generates a self-contained HTML report with:
+Each run generates a report in your chosen format (`html`, `json`, or `both`). Default is HTML.
 
-- **Header** — goal, URL, status (PASSED/FAILED), duration, step count, active checks
+```bash
+# HTML only (default)
+bun run src/index.ts run --config ./config.yaml --format html
+
+# JSON only (for CI or programmatic use)
+bun run src/index.ts run --config ./config.yaml --format json
+
+# Both formats
+bun run src/index.ts run --config ./config.yaml --format both
+```
+
+**HTML reports** are self-contained single files with:
+
+- **Header** — goal, URL, status (PASSED/FAILED), duration, step count, active checks, estimated cost
 - **Findings summary** — all issues grouped by check type, sorted by severity (errors first)
 - **Summary** — Claude's final assessment
 - **Video** — path to the recorded `.webm` file
 - **Steps** — each step with action, parameters, Claude's reasoning, embedded screenshot, and findings
 
-Reports are saved to `./outputs/reports/report-{timestamp}.html` by default.
+**JSON reports** contain the same data (without embedded screenshots) for CI integration or programmatic processing.
+
+Reports are saved to `./outputs/reports/report-{timestamp}.html` (or `.json`) by default.
+
+At the end of each run, Scout prints token usage and estimated cost based on the model used.
 
 Sensitive data is handled in reports:
 - Passwords and tokens typed into form fields are redacted as `[REDACTED]`
@@ -341,13 +388,17 @@ Scout supports text inputs, checkboxes, toggles, dropdowns, and buttons. It does
 
 For canvas apps, Scout falls back to screenshot-based navigation, which is less reliable.
 
+### Large pages
+
+The accessibility tree is capped at ~8,000 characters per step. On very large pages, elements beyond the cap are truncated with a `[truncated — N more elements]` note. The agent still functions but may miss elements deep in the page. Use `allowed_paths` to scope runs to specific sections if needed.
+
 ### Single browser, single tab
 
 Scout runs one browser instance with one tab. It does not support multi-tab flows, popups, or browser dialogs (alert, confirm, prompt).
 
-### No production use
+### Intended for your own applications
 
-Scout sends page content (accessibility tree, screenshots, computed styles) to the Anthropic API. Do not run it against production apps with real user data, third-party services you don't own, or pages containing other people's personal information.
+Scout sends page content (accessibility tree, screenshots, computed styles) to the Anthropic API. It is designed for testing your own applications. Avoid running it against production apps with real user data or pages containing other people's personal information.
 
 ### Session expiry
 
@@ -367,12 +418,10 @@ The `auth` command saves a session snapshot. If the session expires (cookies tim
 Scout sends page content (accessibility tree, screenshots, computed styles)
 to the Anthropic API so Claude can reason about the page.
 
-This tool is designed for testing your own app during development.
-Run it against localhost or a private staging environment you own.
+This tool is designed for testing your own applications.
 
-I recommend not to run Scout against:
+I recommend not running Scout against:
 - Production apps containing real user data
-- Third-party services you don't own
 - Any page with other people's personal information
 
 auth.json contains session tokens. Add it to .gitignore.
