@@ -6,18 +6,25 @@ Scout is a **developer tool** — designed to test your own applications. It use
 
 Scout uses Claude as the reasoning engine and Playwright for browser control.
 
-## Setup
+## Install
 
 **Prerequisites:** [Bun](https://bun.sh) and an [Anthropic API key](https://console.anthropic.com/).
 
 ```bash
-# Install dependencies
+git clone https://github.com/farnez9/scout.git
+cd scout
 bun install
-
-# Install Playwright's Chromium
 bunx playwright install chromium
+bun link
+```
 
-# Set your API key
+This registers the `scout` command globally. You can now run `scout` from any directory.
+
+To uninstall: `bun unlink` from the scout directory.
+
+Set your API key:
+
+```bash
 export ANTHROPIC_API_KEY=sk-ant-...
 ```
 
@@ -52,12 +59,6 @@ report:
 Run it:
 
 ```bash
-bun run src/index.ts run --config ./agent.config.yaml
-```
-
-Or if you've linked the binary (`bun link`):
-
-```bash
 scout run --config ./agent.config.yaml
 ```
 
@@ -69,22 +70,22 @@ When the run finishes, open the report with `scout report` or find it in `./outp
 
 ```bash
 # Basic usage
-bun run src/index.ts run --config ./agent.config.yaml
+scout run --config ./agent.config.yaml
 
 # Override target URL and goal from CLI
-bun run src/index.ts run --config ./agent.config.yaml --url http://localhost:8080 --goal "Test the checkout flow"
+scout run --config ./agent.config.yaml --url http://localhost:8080 --goal "Test the checkout flow"
 
 # Run only functional checks (cheapest, no screenshots sent to Claude)
-bun run src/index.ts run --config ./agent.config.yaml --checks functional
+scout run --config ./agent.config.yaml --checks functional
 
 # Run visual + styles checks only (designer audit)
-bun run src/index.ts run --config ./agent.config.yaml --checks visual,styles
+scout run --config ./agent.config.yaml --checks visual,styles
 
 # Override the Claude model
-bun run src/index.ts run --config ./agent.config.yaml --model claude-sonnet-4-5-20250514
+scout run --config ./agent.config.yaml --model claude-sonnet-4-5-20250514
 
 # Custom output directories
-bun run src/index.ts run --config ./agent.config.yaml --report-output ./my-reports --video-output ./my-videos
+scout run --config ./agent.config.yaml --report-output ./my-reports --video-output ./my-videos
 ```
 
 **Flags:**
@@ -111,16 +112,16 @@ For apps that require login, save a browser session first and reuse it across ru
 
 ```bash
 # Open a browser, log in manually, press Enter to save
-bun run src/index.ts auth --url http://localhost:3000/login
+scout auth --url http://localhost:3000/login
 
 # Save to a custom file (for multiple users)
-bun run src/index.ts auth --url http://localhost:3000/login --output ./admin-auth.json
+scout auth --url http://localhost:3000/login --output ./admin-auth.json
 
 # Delete a saved session
-bun run src/index.ts auth --clear
+scout auth --clear
 
 # Delete a specific session file
-bun run src/index.ts auth --clear --output ./admin-auth.json
+scout auth --clear --output ./admin-auth.json
 ```
 
 **Flags:**
@@ -146,25 +147,25 @@ To switch users, run `auth` again with a different `--output` path and update `s
 
 ```bash
 # Set a default config so you don't need --config every time
-bun run src/index.ts config set ./agent.config.yaml
+scout config set ./agent.config.yaml
 
 # Show the current default
-bun run src/index.ts config show
+scout config show
 
 # Remove the stored default
-bun run src/index.ts config delete
+scout config delete
 ```
 
-With a default set, you can run `bun run src/index.ts run` without `--config`.
+With a default set, you can run `scout run` without `--config`.
 
 ### `report` — Open the last report
 
 ```bash
 # Open the most recent report in your default browser
-bun run src/index.ts report
+scout report
 
 # Search in a custom directory
-bun run src/index.ts report --dir ./my-reports
+scout report --dir ./my-reports
 ```
 
 **Flags:**
@@ -297,13 +298,13 @@ Extracts computed CSS (color, font, padding, border-radius) from targeted DOM el
 
 ```bash
 # Cheapest: functional only, no images at all
-bun run src/index.ts run --config ./config.yaml --checks functional
+scout run --config ./config.yaml --checks functional
 
 # Designer audit: visual layout + style consistency
-bun run src/index.ts run --config ./config.yaml --checks visual,styles
+scout run --config ./config.yaml --checks visual,styles
 
 # Full QA run (default)
-bun run src/index.ts run --config ./config.yaml --checks functional,visual,styles
+scout run --config ./config.yaml --checks functional,visual,styles
 ```
 
 ## Interaction modes
@@ -364,13 +365,13 @@ Each run generates a report in your chosen format (`html`, `json`, or `both`). D
 
 ```bash
 # HTML only (default)
-bun run src/index.ts run --config ./config.yaml --format html
+scout run --config ./config.yaml --format html
 
 # JSON only (for CI or programmatic use)
-bun run src/index.ts run --config ./config.yaml --format json
+scout run --config ./config.yaml --format json
 
 # Both formats
-bun run src/index.ts run --config ./config.yaml --format both
+scout run --config ./config.yaml --format both
 ```
 
 **HTML reports** are self-contained single files with:

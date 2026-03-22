@@ -1,3 +1,4 @@
+#!/usr/bin/env bun
 import { defineCommand, runMain } from "citty"
 import { runCommand } from "./commands/run"
 import { configCommand } from "./commands/config"
