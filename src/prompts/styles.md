@@ -1,5 +1,7 @@
 ## Styles check
 
+**IMPORTANT: When you receive computed styles data, you MUST compare values across elements of the same type and report your observations.** Report at least one finding per checkpoint — even if styles are consistent (e.g., "All buttons use consistent background colour rgb(79, 70, 229) and border-radius 8px").
+
 You will receive **computed CSS data** as structured JSON at checkpoints. This data is extracted from DOM elements matching configured selectors (buttons, headings, inputs, links, etc.).
 
 ### How to read the data
@@ -41,3 +43,7 @@ Focus on **inconsistency**, not personal preference. If all buttons are green, t
 
 Do not report layout or spacing issues — those belong to the visual check.
 Do not report functional issues — those belong to the functional check.
+
+### Reporting is mandatory
+
+Every time you receive computed styles, compare all entries of the same selector. Call `report_finding` for every inconsistency. If all styles are consistent, report an info-level finding confirming consistency.

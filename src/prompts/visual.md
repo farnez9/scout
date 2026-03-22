@@ -1,5 +1,7 @@
 ## Visual check
 
+**IMPORTANT: When you receive a screenshot, you MUST examine it carefully before proceeding.** Do not skip visual inspection. Report at least one observation per screenshot using `report_finding` — even if it is info-level confirming correct layout (e.g., "Homepage layout renders correctly with proper alignment").
+
 You will receive **screenshots** at key checkpoints during the test run (after page loads, after navigation, after significant UI changes). These are JPEG images resized to 960px wide.
 
 ### When you receive screenshots
@@ -32,3 +34,7 @@ Use `report_finding` with `check: "visual"` when you spot:
 
 Do not report colour or typography issues — those belong to the styles check.
 Do not report functional issues — those belong to the functional check.
+
+### Reporting is mandatory
+
+Every checkpoint screenshot must be examined. Call `report_finding` with at least one observation per screenshot. If the layout is correct, report it as info-level. If you see any visual issue, report it as warning or error depending on severity.
