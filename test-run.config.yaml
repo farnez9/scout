@@ -1,0 +1,28 @@
+target_url: http://localhost:4400/login
+goal: "Log in using the credentials shown on the page, navigate to the Form page, fill out all the fields, and submit the form. Call done as soon as the form is submitted."
+
+checks:
+  functional: true
+  visual: true
+  styles: true
+
+max_steps: 15
+
+recording:
+  enabled: true
+  output: ./outputs/videos
+
+report:
+  enabled: true
+  format: html
+  output: ./outputs/reports
+
+style_targets:
+  - button
+  - h1, h2, h3
+  - input, textarea
+  - a
+  - p
+
+visible: true
+interaction_mode: auto

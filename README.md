@@ -212,7 +212,7 @@ forbidden_actions:                # actions Claude must never perform (checked b
 
 max_steps: 30                     # max steps before the agent stops
 action_timeout_ms: 5000           # timeout for each browser action (click, type, etc.)
-retry_delay_s: 60                 # seconds to wait before retrying after a rate limit
+retry_delay_s: 5                  # base delay for retry backoff (exponential, capped at 60s)
 max_retries: 3                    # max retries for rate limit or connection errors
 screenshot_width: 960             # screenshot resize width in pixels
 guardrail_model: claude-haiku-4-5 # model used for forbidden action checks
@@ -248,7 +248,12 @@ If both are set, both apply — the path must be allowed AND not forbidden. Forb
 
 ### Action guardrails
 
-`forbidden_actions` are natural-language rules checked by a Claude guardrail model before every click, type, or select action. No API call is made if the list is empty.
+`forbidden_actions` are natural-language rules checked before every click, type, check, or select action. Scout uses a two-tier system to minimize latency:
+
+1. **Local keyword matching** — extracts keywords from the action and each rule (stripping stop words like "do", "not", "any"). If all keywords from a rule appear in the action description, the action is blocked immediately with no API call. If no keywords match, it's allowed immediately.
+2. **API fallback** — for ambiguous cases (partial keyword match), a lightweight Claude call confirms whether the action violates a rule. Results are cached for the duration of the run.
+
+Most actions resolve locally. The API fallback only fires for genuinely ambiguous cases.
 
 ```yaml
 forbidden_actions:
@@ -405,12 +410,12 @@ Sites with bot protection (Cloudflare, reCAPTCHA, hCaptcha, etc.) will block Pla
 
 ### API rate limits
 
-Scout makes one API call per step, plus one additional call per action step if `forbidden_actions` is configured. On low-tier Anthropic API plans (50 requests/minute), you may hit rate limits during a run.
+Scout makes one API call per step. Each step can produce multiple actions (e.g. filling several form fields at once), so the number of API calls is typically much lower than the number of actions performed. Guardrail checks resolve locally in most cases — an additional API call only happens for ambiguous forbidden action matches. On low-tier Anthropic API plans (50 requests/minute), you may still hit rate limits during longer runs.
 
-When rate-limited, Scout retries automatically (default: up to 3 retries, 60-second delay between each). You can adjust this in config:
+When rate-limited, Scout reads the `retry-after` header from the API response and waits accordingly. If the header is absent, it uses exponential backoff starting from `retry_delay_s` (default: 5 seconds), capped at 60 seconds. You can adjust this in config:
 
 ```yaml
-retry_delay_s: 60    # seconds between retries
+retry_delay_s: 5     # base delay in seconds (exponential backoff: 5s, 10s, 20s...)
 max_retries: 3       # max retry attempts
 ```
 
@@ -432,6 +437,12 @@ For canvas apps, Scout falls back to screenshot-based navigation, which is less 
 ### Large pages
 
 The accessibility tree is capped at ~8,000 characters per step. On very large pages, elements beyond the cap are truncated with a `[truncated — N more elements]` note. The agent still functions but may miss elements deep in the page. Use `allowed_paths` to scope runs to specific sections if needed.
+
+### Video recording length
+
+Video recording captures the entire browser session continuously, including idle time while waiting for Claude's API responses. A 15-step run that takes 5 minutes will produce a 5-minute video, even though the actual browser interactions only take a few seconds. Playwright does not support pausing or resuming video recording mid-session
+
+If you need a concise video, you will need to trim it after the run. The HTML report is usually a better way to review what happened — it shows a screenshot at every step with no idle time.
 
 ### Single browser, single tab
 
