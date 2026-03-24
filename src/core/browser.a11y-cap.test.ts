@@ -10,10 +10,12 @@ describe("BrowserController — a11y tree length cap", () => {
       recording: { enabled: false },
     })
     await browser.launch()
-  }, 15_000)
+  }, 30_000)
 
   afterAll(async () => {
-    await browser.close()
+    try {
+      await browser.close()
+    } catch {}
   })
 
   test("short a11y tree is returned unchanged", async () => {

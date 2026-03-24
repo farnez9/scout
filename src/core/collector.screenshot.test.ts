@@ -6,8 +6,13 @@ import { describe, test, expect, beforeAll, afterAll } from "bun:test"
 import { BrowserController } from "./browser"
 import { Collector } from "./collector"
 import type { AgentConfig } from "../types"
+import type { Subprocess } from "bun"
 
-const TEST_URL = "https://example.com"
+const PORT = 4400
+const TEST_URL = `http://localhost:${PORT}/login`
+
+let serverProc: Subprocess | null = null
+let serverStartedByUs = false
 
 function makeConfig(overrides: Partial<AgentConfig> = {}): AgentConfig {
   return {
@@ -25,16 +30,41 @@ describe("Collector — screenshot optimization", () => {
   let browser: BrowserController
 
   beforeAll(async () => {
+    let serverReady = false
+    try {
+      const res = await fetch(TEST_URL)
+      if (res.ok) serverReady = true
+    } catch {}
+
+    if (!serverReady) {
+      serverProc = Bun.spawn(["bun", "run", "test-app/server.ts"], {
+        stdout: "ignore",
+        stderr: "ignore",
+      })
+      serverStartedByUs = true
+      for (let i = 0; i < 30; i++) {
+        try {
+          const res = await fetch(TEST_URL)
+          if (res.ok) break
+        } catch {
+          await new Promise((r) => setTimeout(r, 250))
+        }
+      }
+    }
+
     browser = new BrowserController({
       headless: true,
       recording: { enabled: false },
     })
     await browser.launch()
     await browser.navigate(TEST_URL)
-  }, 15_000)
+  }, 30_000)
 
   afterAll(async () => {
-    await browser.close()
+    try {
+      await browser.close()
+    } catch {}
+    if (serverStartedByUs && serverProc) serverProc.kill()
   })
 
   test("checkpoint: screenshot is present (resized)", async () => {

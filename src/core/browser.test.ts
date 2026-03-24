@@ -1,33 +1,64 @@
 import { describe, test, expect, beforeAll, afterAll } from "bun:test"
 import { BrowserController } from "./browser"
+import type { Subprocess } from "bun"
 
-const TEST_URL = "https://example.com"
+const PORT = 4400
+const TEST_URL = `http://localhost:${PORT}/login`
+
+let serverProc: Subprocess | null = null
+let serverStartedByUs = false
 
 describe("BrowserController", () => {
   let browser: BrowserController
 
   beforeAll(async () => {
+    // Start test-app if not already running
+    let serverReady = false
+    try {
+      const res = await fetch(TEST_URL)
+      if (res.ok) serverReady = true
+    } catch {}
+
+    if (!serverReady) {
+      serverProc = Bun.spawn(["bun", "run", "test-app/server.ts"], {
+        stdout: "ignore",
+        stderr: "ignore",
+      })
+      serverStartedByUs = true
+      for (let i = 0; i < 30; i++) {
+        try {
+          const res = await fetch(TEST_URL)
+          if (res.ok) break
+        } catch {
+          await new Promise((r) => setTimeout(r, 250))
+        }
+      }
+    }
+
     browser = new BrowserController({
       headless: true,
       recording: { enabled: false },
     })
     await browser.launch()
-  }, 15_000)
+  }, 30_000)
 
   afterAll(async () => {
-    await browser.close()
+    try {
+      await browser.close()
+    } catch {}
+    if (serverStartedByUs && serverProc) serverProc.kill()
   })
 
   test("navigates to a URL", async () => {
     await browser.navigate(TEST_URL)
     const url = await browser.getUrl()
-    expect(url).toContain("example.com")
+    expect(url).toContain("localhost:4400")
   }, 10_000)
 
   test("returns a11y snapshot as a non-empty string", async () => {
     const snapshot = await browser.getA11ySnapshot()
     expect(snapshot.length).toBeGreaterThan(0)
-    expect(snapshot).toContain("Example Domain")
+    expect(snapshot).toContain("Sign in")
   }, 10_000)
 
   test("takes a screenshot and returns base64", async () => {
@@ -37,14 +68,20 @@ describe("BrowserController", () => {
     expect(b64).toMatch(/^[A-Za-z0-9+/=]+$/)
   }, 10_000)
 
-  test("extracts computed styles for links", async () => {
-    const styles = await browser.getComputedStyles(["a"])
+  test("takes a report screenshot without resize", async () => {
+    const b64 = await browser.screenshotForReport()
+    expect(b64.length).toBeGreaterThan(0)
+    expect(b64).toMatch(/^[A-Za-z0-9+/=]+$/)
+  }, 10_000)
+
+  test("extracts computed styles for buttons", async () => {
+    const styles = await browser.getComputedStyles(["button"])
     expect(styles.length).toBeGreaterThan(0)
-    const link = styles[0]!
-    expect(link.selector).toBe("a")
-    expect(link.color).toBeTruthy()
-    expect(link.fontSize).toBeTruthy()
-    expect(link.fontFamily).toBeTruthy()
+    const btn = styles[0]!
+    expect(btn.selector).toBe("button")
+    expect(btn.color).toBeTruthy()
+    expect(btn.fontSize).toBeTruthy()
+    expect(btn.fontFamily).toBeTruthy()
   }, 10_000)
 
   describe("getComputedStyles with local HTML", () => {

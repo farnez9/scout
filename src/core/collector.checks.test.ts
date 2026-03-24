@@ -8,8 +8,13 @@ import { describe, test, expect, beforeAll, afterAll } from "bun:test"
 import { BrowserController } from "./browser"
 import { Collector } from "./collector"
 import type { AgentConfig, StepContext } from "../types"
+import type { Subprocess } from "bun"
 
-const TEST_URL = "https://example.com"
+const PORT = 4400
+const TEST_URL = `http://localhost:${PORT}/login`
+
+let serverProc: Subprocess | null = null
+let serverStartedByUs = false
 
 function makeConfig(checks: { functional: boolean; visual: boolean; styles: boolean }): AgentConfig {
   return {
@@ -26,16 +31,42 @@ describe("Collector — all checks combinations", () => {
   let browser: BrowserController
 
   beforeAll(async () => {
+    // Start test-app if not already running
+    let serverReady = false
+    try {
+      const res = await fetch(TEST_URL)
+      if (res.ok) serverReady = true
+    } catch {}
+
+    if (!serverReady) {
+      serverProc = Bun.spawn(["bun", "run", "test-app/server.ts"], {
+        stdout: "ignore",
+        stderr: "ignore",
+      })
+      serverStartedByUs = true
+      for (let i = 0; i < 30; i++) {
+        try {
+          const res = await fetch(TEST_URL)
+          if (res.ok) break
+        } catch {
+          await new Promise((r) => setTimeout(r, 250))
+        }
+      }
+    }
+
     browser = new BrowserController({
       headless: true,
       recording: { enabled: false },
     })
     await browser.launch()
     await browser.navigate(TEST_URL)
-  }, 15_000)
+  }, 30_000)
 
   afterAll(async () => {
-    await browser.close()
+    try {
+      await browser.close()
+    } catch {}
+    if (serverStartedByUs && serverProc) serverProc.kill()
   })
 
   // All 8 combinations of (functional, visual, styles)
@@ -56,9 +87,9 @@ describe("Collector — all checks combinations", () => {
         const collector = new Collector(browser, makeConfig({ functional: f, visual: v, styles: s }))
         const ctx = await collector.collect(true)
 
-        expect(ctx.url).toContain("example.com")
+        expect(ctx.url).toContain("localhost:4400")
         expect(ctx.is_checkpoint).toBe(true)
-        // Screenshot always taken for report
+        // Screenshot always taken at checkpoint
         expect(ctx.screenshot_b64).toBeTruthy()
 
         // a11y_tree present only when functional is on
@@ -85,7 +116,7 @@ describe("Collector — all checks combinations", () => {
         const collector = new Collector(browser, makeConfig({ functional: f, visual: v, styles: s }))
         const ctx = await collector.collect(false)
 
-        expect(ctx.url).toContain("example.com")
+        expect(ctx.url).toContain("localhost:4400")
         expect(ctx.is_checkpoint).toBe(false)
         expect(ctx.screenshot_b64).toBeTruthy()
 
