@@ -87,23 +87,41 @@ function renderFindingsSection(findings: CheckFinding[]): string {
   return html
 }
 
-function renderStep(step: AgentStep): string {
-  let html = `<div class="step">`
-  html += `<div class="step-header">`
-  html += `<strong>Step ${step.index + 1}</strong> — `
-  html += `<code>${escapeHtml(step.action)}</code>`
-
-  const safeParams = redactParams(step.params)
+function renderAction(action: string, params: Record<string, unknown>, success: boolean, error?: string): string {
+  let html = `<code>${escapeHtml(action)}</code>`
+  const safeParams = redactParams(params)
   const paramStr = Object.entries(safeParams)
     .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
     .join(", ")
   if (paramStr) {
     html += ` <span class="muted">(${escapeHtml(paramStr)})</span>`
   }
-
-  if (!step.success) {
+  if (!success) {
     html += ` <span class="badge" style="background: #dc2626">failed</span>`
+    if (error) {
+      html += ` <span class="muted">${escapeHtml(error)}</span>`
+    }
   }
+  return html
+}
+
+function renderStep(step: AgentStep): string {
+  let html = `<div class="step">`
+  html += `<div class="step-header">`
+  html += `<strong>Step ${step.index + 1}</strong>`
+
+  if (step.actions && step.actions.length > 0) {
+    // Show all actions in this step
+    html += `<div style="margin-top: 4px;">`
+    for (const a of step.actions) {
+      html += `<div style="margin-left: 16px;">→ ${renderAction(a.action, a.params, a.success, a.error)}</div>`
+    }
+    html += `</div>`
+  } else {
+    // Fallback for steps without actions array (backwards compat)
+    html += ` — ${renderAction(step.action, step.params, step.success, step.error)}`
+  }
+
   html += `</div>`
 
   if (step.reasoning) {

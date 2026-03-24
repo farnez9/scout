@@ -57,13 +57,21 @@ export interface CheckFinding {
   element?: string
 }
 
+export interface StepAction {
+  action: ActionType
+  params: Record<string, unknown>
+  success: boolean
+  error?: string
+}
+
 export interface AgentStep {
   index: number
-  action: ActionType
+  action: ActionType              // primary (last) action — kept for backwards compat
   reasoning: string
-  params: Record<string, unknown>
+  params: Record<string, unknown> // primary (last) action params
+  actions: StepAction[]           // all actions executed in this step
   context: StepContext
-  findings: CheckFinding[]     // issues Claude reported at this step
+  findings: CheckFinding[]        // issues Claude reported at this step
   success: boolean
   error?: string
   timestamp: string
