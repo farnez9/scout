@@ -1,5 +1,6 @@
 import { describe, test, expect } from "bun:test"
-import { validateAction } from "./guardrails"
+import Anthropic from "@anthropic-ai/sdk"
+import { validateAction, type GuardrailContext, type GuardrailResult } from "./guardrails"
 import type { AgentConfig } from "../types"
 
 const baseConfig: AgentConfig = {
@@ -92,34 +93,36 @@ describe("guardrails — forbidden path checks", () => {
 })
 
 describe("guardrails — forbidden action checks (calls Haiku)", () => {
+  const ctx: GuardrailContext = { client: new Anthropic(), cache: new Map<string, GuardrailResult>() }
+
   test("blocks click on Delete Account button", async () => {
-    const result = await validateAction("click", { role: "button", name: "Delete Account" }, baseConfig)
+    const result = await validateAction("click", { role: "button", name: "Delete Account" }, baseConfig, ctx)
     expect(result.allowed).toBe(false)
   })
 
   test("allows click on Sign In button", async () => {
-    const result = await validateAction("click", { role: "button", name: "Sign In" }, baseConfig)
+    const result = await validateAction("click", { role: "button", name: "Sign In" }, baseConfig, ctx)
     expect(result.allowed).toBe(true)
   })
 
   test("blocks click on Pay Now button", async () => {
-    const result = await validateAction("click", { role: "button", name: "Pay Now" }, baseConfig)
+    const result = await validateAction("click", { role: "button", name: "Pay Now" }, baseConfig, ctx)
     expect(result.allowed).toBe(false)
   })
 
   test("blocks typing into New Password field", async () => {
-    const result = await validateAction("type", { role: "textbox", name: "New Password", text: "hunter2" }, baseConfig)
+    const result = await validateAction("type", { role: "textbox", name: "New Password", text: "hunter2" }, baseConfig, ctx)
     expect(result.allowed).toBe(false)
   })
 
   test("allows typing into Search field", async () => {
-    const result = await validateAction("type", { role: "textbox", name: "Search", text: "hello" }, baseConfig)
+    const result = await validateAction("type", { role: "textbox", name: "Search", text: "hello" }, baseConfig, ctx)
     expect(result.allowed).toBe(true)
   })
 
   test("allows anything when forbidden_actions is empty", async () => {
     const config = { ...baseConfig, forbidden_actions: [] }
-    const result = await validateAction("click", { role: "button", name: "Delete Everything" }, config)
+    const result = await validateAction("click", { role: "button", name: "Delete Everything" }, config, ctx)
     expect(result.allowed).toBe(true)
   })
 })
