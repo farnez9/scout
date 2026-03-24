@@ -290,26 +290,40 @@ Extracts computed CSS (color, font, padding, border-radius) from targeted DOM el
 - Token cost: ~200-400 tokens per extraction
 - Checks: button color consistency, typography consistency, border-radius consistency, text contrast
 
-### Cost comparison
+### Cost and when to use each check
 
-| Checks | Data sent to Claude | ~Cost per 20-step run |
+**`functional` and `styles` are cheap.** They send only text (a11y tree and JSON) to Claude — no images. Together they cover ~80% of what you'd catch manually: broken flows, missing labels, form bugs, color inconsistencies, font mismatches, spacing issues in CSS.
+
+**`visual` is expensive.** Each screenshot costs ~1,200 tokens. Use it when you need to catch things that only a human eye would see: layout overlap, broken alignment, elements off-screen, visual regressions between deploys.
+
+**Recommended workflow:**
+- **During development:** `functional` or `functional,styles` — fast, cheap, catches most bugs (~$0.03-0.05 per run)
+- **Before a PR:** `functional,visual,styles` — full audit including layout review (~$0.10-0.15 per run)
+- **Design review:** `visual,styles` — focused on appearance, no interaction testing
+
+| Checks | Data sent to Claude | ~Cost (15 steps) |
 |---|---|---|
-| functional only | a11y tree (text) | ~$0.02 |
-| styles only | computed CSS at checkpoints | ~$0.01 |
-| visual only | screenshots at checkpoints | ~$0.06 |
-| all three | a11y + screenshots + styles at checkpoints | ~$0.08 |
+| functional only | a11y tree (text) | ~$0.03-0.05 |
+| functional + styles | a11y tree + computed CSS at checkpoints | ~$0.05-0.08 |
+| visual only | screenshots at checkpoints (~6-8 images) | ~$0.12-0.18 |
+| all three | a11y + screenshots + styles at checkpoints | ~$0.15-0.25 |
+
+Costs are estimates based on `claude-haiku-4-5` (default model) and a real 13-step test run that cost $0.17 with all checks enabled (March 2026). Actual cost depends on page complexity, number of checkpoints, and conversation length. API pricing changes over time — check [Anthropic's pricing page](https://www.anthropic.com/pricing) for current rates. Using a larger model will cost significantly more.
 
 ### Combination examples
 
 ```bash
-# Cheapest: functional only, no images at all
+# Daily dev: functional only, no images, cheapest
 scout run --config ./config.yaml --checks functional
 
-# Designer audit: visual layout + style consistency
-scout run --config ./config.yaml --checks visual,styles
+# Dev + consistency: functional + style checks, still no images
+scout run --config ./config.yaml --checks functional,styles
 
-# Full QA run (default)
+# Pre-PR: full QA run (default)
 scout run --config ./config.yaml --checks functional,visual,styles
+
+# Designer audit: visual layout + style consistency, no interaction testing
+scout run --config ./config.yaml --checks visual,styles
 ```
 
 ## Interaction modes
