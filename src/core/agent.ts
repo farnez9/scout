@@ -6,12 +6,13 @@ import { fileURLToPath } from "url"
 import consola from "consola"
 import { BrowserController } from "./browser"
 import { Collector } from "./collector"
-import { validateAction } from "./guardrails"
+import { validateAction, type GuardrailContext, type GuardrailResult } from "./guardrails"
 import { promptForAction, promptForGuardrailOverride } from "./prompt"
 import { sanitizeUrl } from "./sanitize"
 import type {
   AgentConfig,
   AgentStep,
+  StepAction,
   RunResult,
   ActionType,
   CheckFinding,
@@ -19,8 +20,11 @@ import type {
 
 const DEFAULT_MODEL = "claude-haiku-4-5"
 const DEFAULT_MAX_STEPS = 30
-const DEFAULT_RETRY_DELAY_S = 60
+const DEFAULT_RETRY_DELAY_S = 5
 const DEFAULT_MAX_RETRIES = 3
+const MAX_RETRY_DELAY_S = 60
+const CONTEXT_WINDOW_SIZE = 6
+const MESSAGES_PER_STEP = 3
 const MIN_A11Y_TREE_LENGTH = 20
 
 // Token pricing per million tokens (as of 2025)
@@ -42,6 +46,50 @@ function isRetryable(err: unknown): boolean {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function getRetryDelayMs(err: unknown, attempt: number, defaultDelayS: number): number {
+  if (err instanceof Anthropic.RateLimitError) {
+    const retryAfter = err.headers?.get("retry-after")
+    if (retryAfter) {
+      const parsed = Number(retryAfter)
+      if (!Number.isNaN(parsed) && parsed > 0) {
+        const jitter = Math.random() * 1000
+        return Math.min(parsed * 1000 + jitter, MAX_RETRY_DELAY_S * 1000)
+      }
+    }
+  }
+  const exponential = defaultDelayS * Math.pow(2, attempt)
+  return Math.min(exponential * 1000, MAX_RETRY_DELAY_S * 1000)
+}
+
+function compactMessages(messages: MessageParam[], steps: AgentStep[]): MessageParam[] {
+  const maxMessages = CONTEXT_WINDOW_SIZE * MESSAGES_PER_STEP
+  if (messages.length <= maxMessages) return messages
+
+  // Build a text summary from the older steps
+  const olderStepCount = Math.max(0, steps.length - CONTEXT_WINDOW_SIZE)
+  const summaryLines: string[] = []
+
+  for (let i = 0; i < olderStepCount; i++) {
+    const s = steps[i]!
+    const status = s.success ? "success" : `failed: ${s.error}`
+    let line = `Step ${i + 1}: ${s.action}(${JSON.stringify(s.params)}) → ${status} [${s.context.url}]`
+    if (s.findings.length > 0) {
+      const findingsSummary = s.findings.map((f) => `[${f.severity}] ${f.message}`).join("; ")
+      line += ` Findings: ${findingsSummary}`
+    }
+    summaryLines.push(line)
+  }
+
+  const summaryText = `Previous steps summary (steps 1-${olderStepCount}):\n${summaryLines.join("\n")}`
+  const recentMessages = messages.slice(messages.length - maxMessages)
+
+  return [
+    { role: "user" as const, content: summaryText },
+    { role: "assistant" as const, content: [{ type: "text" as const, text: `Understood. Continuing from step ${olderStepCount + 1}.` }] },
+    ...recentMessages,
+  ]
 }
 
 const PROMPTS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../prompts")
@@ -213,9 +261,9 @@ function buildSystemPrompt(config: AgentConfig): string {
     parts.push("")
   }
 
-  parts.push("Use exactly one action tool per step (navigate, click, click_selector, type, scroll, wait, or done).")
-  parts.push("You may also call report_finding alongside an action to log issues you spot.")
-  parts.push("When you have finished testing, call done with a summary.")
+  parts.push("You may call multiple action tools in a single step when they are independent (e.g. filling several form fields at once). After your actions execute, you will receive a fresh page snapshot — so batch what is visible now and let conditional or dynamic fields appear in the next step.")
+  parts.push("You may also call report_finding alongside actions to log issues you spot.")
+  parts.push("IMPORTANT: As soon as you have completed the goal described above, call done immediately with a summary. Do not continue exploring or testing beyond the goal. Be efficient — take the shortest path to achieve the goal, report findings along the way, then call done.")
 
   return parts.join("\n")
 }
@@ -245,11 +293,12 @@ export async function runAgent(config: AgentConfig): Promise<RunResult> {
 
   await browser.launch()
   const collector = new Collector(browser, config)
+  const guardrailCtx: GuardrailContext = { client, cache: new Map<string, GuardrailResult>() }
 
   const systemPrompt = buildSystemPrompt(config)
   const steps: AgentStep[] = []
   const allFindings: CheckFinding[] = []
-  const messages: MessageParam[] = []
+  let messages: MessageParam[] = []
 
   let previousA11yHash: number | null = null
   let isCheckpoint = true // first step is always a checkpoint
@@ -267,6 +316,9 @@ export async function runAgent(config: AgentConfig): Promise<RunResult> {
     await browser.navigate(config.target_url)
 
     for (let stepIndex = 0; stepIndex < maxSteps; stepIndex++) {
+      // Compact older messages to keep context window bounded
+      messages = compactMessages(messages, steps)
+
       // Collect page context
       const context = await collector.collect(isCheckpoint)
       consola.info(`[${stepIndex + 1}/${maxSteps}] ${context.url}`)
@@ -288,7 +340,6 @@ export async function runAgent(config: AgentConfig): Promise<RunResult> {
       messages.push({ role: "user", content: claudeInput })
 
       // Call Claude API with retry for transient errors
-      const retryDelay = (config.retry_delay_s ?? DEFAULT_RETRY_DELAY_S) * 1000
       const maxRetries = config.max_retries ?? DEFAULT_MAX_RETRIES
       let response: Anthropic.Message
       let lastError: unknown
@@ -312,8 +363,9 @@ export async function runAgent(config: AgentConfig): Promise<RunResult> {
 
           if (isRetryable(err) && attempt < maxRetries) {
             const label = err instanceof Anthropic.RateLimitError ? "Rate limited" : "Connection error"
-            consola.warn(`${label} — retrying in ${config.retry_delay_s ?? DEFAULT_RETRY_DELAY_S}s (attempt ${attempt + 1}/${maxRetries})`)
-            await sleep(retryDelay)
+            const delayMs = getRetryDelayMs(err, attempt, config.retry_delay_s ?? DEFAULT_RETRY_DELAY_S)
+            consola.warn(`${label} — retrying in ${(delayMs / 1000).toFixed(1)}s (attempt ${attempt + 1}/${maxRetries})`)
+            await sleep(delayMs)
             lastError = err
             continue
           }
@@ -355,6 +407,7 @@ export async function runAgent(config: AgentConfig): Promise<RunResult> {
 
       const stepFindings: CheckFinding[] = []
       const toolResults: ToolResultBlockParam[] = []
+      const stepActions: StepAction[] = []
       let action: ActionType = "error"
       let actionParams: Record<string, unknown> = {}
       let actionSuccess = true
@@ -413,7 +466,7 @@ export async function runAgent(config: AgentConfig): Promise<RunResult> {
           // "accept" falls through to normal execution
         }
 
-        const guardrailResult = await validateAction(toolUse.name, input, config)
+        const guardrailResult = await validateAction(toolUse.name, input, config, guardrailCtx)
         if (!guardrailResult.allowed) {
           // Supervised mode: let user override guardrail blocks
           if (interactionMode === "supervised") {
@@ -455,12 +508,14 @@ export async function runAgent(config: AgentConfig): Promise<RunResult> {
 
         try {
           await executeAction(browser, toolUse.name, input)
+          stepActions.push({ action: toolUse.name as ActionType, params: input, success: true })
           toolResults.push({ type: "tool_result", tool_use_id: toolUse.id, content: "Action executed successfully." })
           consola.success(`Step ${stepIndex + 1}: ${toolUse.name}(${JSON.stringify(input)})`)
         } catch (err) {
           const errorMessage = err instanceof Error ? err.message : String(err)
           actionSuccess = false
           actionError = errorMessage
+          stepActions.push({ action: toolUse.name as ActionType, params: input, success: false, error: errorMessage })
           consola.error(`Step ${stepIndex + 1} failed: ${errorMessage}`)
           toolResults.push({ type: "tool_result", tool_use_id: toolUse.id, content: `Error: ${errorMessage}`, is_error: true })
         }
@@ -485,6 +540,7 @@ export async function runAgent(config: AgentConfig): Promise<RunResult> {
         action,
         reasoning,
         params: actionParams,
+        actions: stepActions,
         context,
         findings: stepFindings,
         success: actionSuccess,

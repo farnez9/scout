@@ -17,8 +17,16 @@ export class Collector {
     const url = await this.browser.getUrl()
     const context: StepContext = { url, is_checkpoint: isCheckpoint }
 
-    // Screenshot always taken — stored for report, sent to Claude only if visual + checkpoint
-    context.screenshot_b64 = await this.browser.screenshot()
+    const reportEnabled = this.config.report?.enabled !== false
+
+    if (isCheckpoint) {
+      // Checkpoint: resized screenshot (for Claude if visual is on, and for report)
+      context.screenshot_b64 = await this.browser.screenshot()
+    } else if (reportEnabled) {
+      // Non-checkpoint: raw screenshot for report only (skip sharp resize)
+      context.screenshot_b64 = await this.browser.screenshotForReport()
+    }
+    // If not checkpoint and report disabled: skip screenshot entirely
 
     if (this.config.checks.functional) {
       context.a11y_tree = await this.browser.getA11ySnapshot()

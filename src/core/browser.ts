@@ -143,6 +143,12 @@ export class BrowserController {
     return resized.toString("base64")
   }
 
+  async screenshotForReport(): Promise<string> {
+    const page = this.requirePage()
+    const buffer = await page.screenshot({ type: "jpeg", quality: JPEG_QUALITY })
+    return buffer.toString("base64")
+  }
+
   async getComputedStyles(selectors: string[]): Promise<StyleSnapshot[]> {
     const page = this.requirePage()
     return await page.evaluate(
