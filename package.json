@@ -30,6 +30,10 @@
     "visual-testing",
     "cli"
   ],
+  "scripts": {
+    "test-app": "bun run test-app/server.ts",
+    "test": "bun test"
+  },
   "devDependencies": {
     "@types/bun": "latest"
   },

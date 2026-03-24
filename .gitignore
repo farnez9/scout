@@ -47,5 +47,5 @@ auth.json
 CLAUDE.md
 TODO.md
 
-# test mock app
-test-app/
+# test mock app e2e tests (API-dependent, run separately)
+test-app/e2e.test.ts
