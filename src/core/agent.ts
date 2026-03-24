@@ -23,7 +23,7 @@ const DEFAULT_MAX_STEPS = 30
 const DEFAULT_RETRY_DELAY_S = 5
 const DEFAULT_MAX_RETRIES = 3
 const MAX_RETRY_DELAY_S = 60
-const CONTEXT_WINDOW_SIZE = 6
+const CONTEXT_WINDOW_SIZE = 4
 const MESSAGES_PER_STEP = 3
 const MIN_A11Y_TREE_LENGTH = 20
 
@@ -74,10 +74,10 @@ function compactMessages(messages: MessageParam[], steps: AgentStep[]): MessageP
   for (let i = 0; i < olderStepCount; i++) {
     const s = steps[i]!
     const status = s.success ? "success" : `failed: ${s.error}`
-    let line = `Step ${i + 1}: ${s.action}(${JSON.stringify(s.params)}) → ${status} [${s.context.url}]`
+    const paramStr = Object.values(s.params).filter((v) => typeof v === "string").join(", ")
+    let line = `${i + 1}. ${s.action}(${paramStr}) → ${status} [${s.context.url}]`
     if (s.findings.length > 0) {
-      const findingsSummary = s.findings.map((f) => `[${f.severity}] ${f.message}`).join("; ")
-      line += ` Findings: ${findingsSummary}`
+      line += ` (${s.findings.length} findings)`
     }
     summaryLines.push(line)
   }

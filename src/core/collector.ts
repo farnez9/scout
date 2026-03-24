@@ -64,7 +64,7 @@ export class Collector {
     if (context.computed_styles?.length) {
       parts.push({
         type: "text",
-        text: `\nComputed styles:\n${JSON.stringify(context.computed_styles, null, 2)}`,
+        text: `\nComputed styles:\n${JSON.stringify(context.computed_styles)}`,
       })
     }
 
